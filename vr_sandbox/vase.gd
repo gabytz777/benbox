@@ -1,10 +1,13 @@
 class_name Vase
 extends RigidBody3D
 ## A fragile porcelain vase: it shatters if it hits anything too hard.
+## A hand only moves it at max_hold_speed, under BREAK_SPEED, so carrying it
+## and bumping things is safe; throwing it or dropping it from high up is not.
 
 signal broke
 
-const BREAK_SPEED := 4.5
+const BREAK_SPEED := 6.0
+const HOLD_SPEED := 4.0
 
 var main: Node
 var _broken := false
@@ -15,6 +18,7 @@ func setup(main_node: Node) -> void:
 	main = main_node
 	add_to_group("grabbable")
 	add_to_group("vase")
+	set_meta("max_hold_speed", HOLD_SPEED)
 	collision_layer = 1
 	collision_mask = 1 | 2
 	mass = 1.6

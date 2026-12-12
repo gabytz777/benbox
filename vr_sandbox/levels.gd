@@ -268,7 +268,7 @@ class HandleWithCare extends Challenge:
 	func _init() -> void:
 		id = "handle_with_care"
 		title = "Handle With Care"
-		goal = "Carry the vase to the green circle without breaking it."
+		goal = "Carry the vase to the green circle and set it down. Don't throw or drop it!"
 		map = "warehouse"
 		time_limit = 120.0
 		star_times = [30, 50]

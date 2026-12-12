@@ -313,6 +313,8 @@ func _drive_held(delta: float) -> void:
 		return
 	var v := (target.origin - cur.origin) / delta
 	var max_speed := 12.0 if desktop_mode and not held.is_in_group("bat") else 25.0
+	# Fragile things (the vase) are moved gently, so carrying them can't smash them.
+	max_speed = minf(max_speed, held.get_meta("max_hold_speed", INF))
 	if v.length() > max_speed:
 		v = v.normalized() * max_speed
 	held.linear_velocity = v

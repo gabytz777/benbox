@@ -20,6 +20,8 @@ func run(m: Node, out: String, args: Array) -> void:
 		await levels_test()
 	elif args.has("--autoplay-test"):
 		await autoplay_test()
+	elif args.has("--vase-test"):
+		await vase_test()
 	elif args.has("--npc-test"):
 		await npc_test()
 	elif args.has("--grenade-test"):
@@ -432,3 +434,38 @@ func npc_test() -> void:
 	await physics(80)
 	print("TEST barrel chain: %d explosions from %d barrels, %d left (want %d, 0)" % [
 			main.explosions - n0, barrels.size(), get_tree().get_nodes_in_group("barrel").size(), barrels.size()])
+
+
+## Level 5 played like a person: grab the vase off the pedestal and walk it
+## through the shelves to the circle.
+func vase_test() -> void:
+	main.start_level("handle_with_care")
+	await seconds(1.5)
+	var c = main.challenge
+	var vase: Node3D = c.vase
+	print("TEST vase grabbed: ", await grab_with_right(vase), " intact=", is_instance_valid(vase))
+	await physics(30)
+	print("TEST vase after holding 0.5 s: intact=", is_instance_valid(vase))
+	var path := [Vector3(5, 0, 3.6), Vector3(5, 0, 0.6), Vector3(-5, 0, 0.6), Vector3(-5, 0, -2.5),
+			Vector3(5, 0, -2.5), Vector3(5, 0, -6.0), Vector3(0.6, 0, -6.4)]
+	for wp in path:
+		for i in 400:
+			if not is_instance_valid(vase):
+				break
+			var p: Vector3 = main.player_position()
+			var d: Vector3 = wp - p
+			d.y = 0
+			if d.length() < 0.2:
+				break
+			main.yaw = atan2(-d.x, -d.z)
+			main.pitch = -0.5
+			main._move_player(d.normalized() * minf(2.5 / 60.0, d.length()))
+			await get_tree().physics_frame
+		print("TEST reached %s: player at %s vase intact=%s" % [wp, main.player_position(), is_instance_valid(vase)])
+		if not is_instance_valid(vase):
+			break
+	if is_instance_valid(vase):
+		main.hands[1].desktop_grip = 0.0
+		await seconds(2.5)
+	print("TEST vase level finished=%s screen=%s stars=%d time=%.1f" % [c.finished, main.ui.screen, Game.level_stars("handle_with_care"), c.elapsed])
+	await shot("vase")
