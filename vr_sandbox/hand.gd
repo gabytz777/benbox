@@ -24,6 +24,12 @@ var held_offset := Transform3D.IDENTITY
 var gripping := false
 var prev_ax := false
 var prev_by := false
+var prev_stick_click := false
+## How fast the palm moves (m/s); Bens take punch damage from it.
+var palm_velocity := Vector3.ZERO
+var _prev_palm := Vector3.ZERO
+## Bats are held at this angle to the aim ray: pointing up and forward.
+const BAT_GRIP := Vector3(deg_to_rad(55), 0, 0)
 var snap_ready := true
 var trigger_armed := false
 
@@ -98,16 +104,28 @@ func _process(delta: float) -> void:
 	if desktop_mode:
 		return
 
-	# Buttons: A/X spawns, B/Y resets.
+	# Buttons: X (left) picks the item, A (right) spawns it, B/Y reset,
+	# right stick click toggles slow-mo.
 	var ax := is_button_pressed("ax_button")
 	var by := is_button_pressed("by_button")
 	if ax and not prev_ax:
-		main.spawn_random(grab_point.global_position - global_basis.z * 0.12)
+		if is_left:
+			main.cycle_item()
+		else:
+			main.spawn_item(main.ITEMS[main.selected_item], grab_point.global_position - global_basis.z * 0.25)
 		pulse(0.3, 0.03)
 	if by and not prev_by:
 		main.reset_scene()
 	prev_ax = ax
 	prev_by = by
+	if not is_left:
+		var click := is_button_pressed("primary_click")
+		if click and not prev_stick_click:
+			main.toggle_slowmo()
+		prev_stick_click = click
+
+	# Walking and turning stay at normal speed in slow-mo.
+	delta /= Engine.time_scale
 
 	# Sticks: left = smooth move, right = snap turn.
 	var stick := get_vector2("primary")
@@ -146,6 +164,11 @@ func _holding_gun() -> bool:
 	return held != null and is_instance_valid(held) and held.is_in_group("gun")
 
 
+## Guns and bats are held in a fixed pose along the aim ray.
+func _fixed_pose(b: Node) -> bool:
+	return b.is_in_group("gun") or b.is_in_group("bat")
+
+
 ## Direction the hand points: the controller's aim ray in VR, the camera on PC.
 func _aim_basis() -> Basis:
 	if desktop_mode:
@@ -159,6 +182,10 @@ func _aim_basis() -> Basis:
 
 
 func _physics_process(delta: float) -> void:
+	var pp := palm_body.global_position
+	if _prev_palm != Vector3.ZERO:
+		palm_velocity = (pp - _prev_palm) / maxf(delta, 0.0001)
+	_prev_palm = pp
 	var want := maxf(_grip(), _trigger())
 	if _holding_gun():
 		if desktop_mode:
@@ -222,7 +249,7 @@ func _try_grab() -> void:
 			other.release(false)
 	held = best
 	trigger_armed = false
-	if best.is_in_group("gun"):
+	if _fixed_pose(best):
 		held_offset = Transform3D.IDENTITY  # held by the handle, see _drive_held
 	elif pulled:
 		held_offset = Transform3D(grab_point.global_basis.inverse() * best.global_basis.orthonormalized(), Vector3.ZERO)
@@ -240,12 +267,14 @@ func _drive_held(delta: float) -> void:
 	var target := grab_point.global_transform * held_offset
 	if held.is_in_group("gun"):
 		target = Transform3D(_aim_basis().orthonormalized(), grab_point.global_position)
+	elif held.is_in_group("bat"):
+		target = Transform3D(_aim_basis().orthonormalized() * Basis.from_euler(BAT_GRIP), grab_point.global_position)
 	var cur := held.global_transform
 	if not desktop_mode and cur.origin.distance_to(target.origin) > 0.6:
 		release(false)
 		return
 	var v := (target.origin - cur.origin) / delta
-	var max_speed := 12.0 if desktop_mode else 25.0
+	var max_speed := 12.0 if desktop_mode and not held.is_in_group("bat") else 25.0
 	if v.length() > max_speed:
 		v = v.normalized() * max_speed
 	held.linear_velocity = v

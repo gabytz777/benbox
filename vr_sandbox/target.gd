@@ -7,6 +7,9 @@ var height := 1.2
 var hits := 0
 var mat: StandardMaterial3D
 var label: Label3D
+## Holds the mesh; NPCs tilt it for a walk wobble.
+var pivot: Node3D
+var mesh_inst: MeshInstance3D
 
 
 func setup(mesh: Mesh, tex: Texture2D, h: float) -> void:
@@ -26,7 +29,10 @@ func setup(mesh: Mesh, tex: Texture2D, h: float) -> void:
 	var off := Vector3(-(aabb.position.x + aabb.size.x * 0.5), -aabb.position.y,
 			-(aabb.position.z + aabb.size.z * 0.5)) * s
 
+	pivot = Node3D.new()
+	add_child(pivot)
 	var mi := MeshInstance3D.new()
+	mesh_inst = mi
 	mi.mesh = mesh
 	mi.scale = Vector3.ONE * s
 	mi.position = off
@@ -35,7 +41,7 @@ func setup(mesh: Mesh, tex: Texture2D, h: float) -> void:
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.roughness = 0.9
 	mi.material_override = mat
-	add_child(mi)
+	pivot.add_child(mi)
 
 	var pts := PackedVector3Array()
 	for v in mesh.get_faces():

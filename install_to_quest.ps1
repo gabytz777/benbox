@@ -1,6 +1,6 @@
-# Installs and launches VR Sandbox on a Quest connected by USB (Developer Mode on, USB debugging allowed).
+# Installs and launches benbox on a Quest connected by USB (Developer Mode on, USB debugging allowed).
 $adb = 'C:\Users\Acer\VRTools\android-sdk\platform-tools\adb.exe'
-$apk = Join-Path $PSScriptRoot 'build\VRSandbox.apk'
+$apk = Join-Path $PSScriptRoot 'build\benbox.apk'
 & $adb devices -l
 & $adb install -r $apk
 if ($LASTEXITCODE -eq 0) {

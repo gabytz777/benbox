@@ -1,9 +1,14 @@
 # Next up: make it a real sandbox
 
+> **Status:** sections 1–4 are done, along with the test runs in section 5
+> (`--npc-test`, `--menu-test`) and an Esc pause menu. Still to do: rebuild the
+> Windows .exe and the phone APK, and test on a real Quest and phone. VR-only
+> parts (punches, wrist picker, stick-click slow-mo) have not been tried on a headset yet.
+
 Goal: a proper ragdoll-playground sandbox with Ben in it. It stays a **sandbox**,
 with no waves, game over or wave-survival mode.
 
-## 1. Living Ben NPCs (`ben_npc.gd`, `class BenNPC extends ShootTarget`)
+## 1. Living Ben NPCs ✅ (`ben_npc.gd`, `class BenNPC extends ShootTarget`)
 - States: **idle** (stand 1–3 s), **wander** (walk to a random spot), **flee** (run
   away from a gunshot or explosion for ~3 s, faster), **knocked** (grabbed, thrown or
   blasted: rotation unlocked, stands back up after ~1.5 s if alive), **dead**.
@@ -25,7 +30,7 @@ with no waves, game over or wave-survival mode.
 - Sounds (synthesized like the others): "oof" when hurt, a falling tone when they die.
 - Replace the 3 static target Bens in `spawn_layout()` with wandering NPC Bens.
 
-## 2. New items
+## 2. New items ✅
 - **Explosive barrel** (`barrel.gd`): a red cylinder. Explodes when shot or hit hard
   (impact over ~7 m/s). Uses `main.explode(pos, power)`, so `explode()` needs a
   `power` parameter (radius and force scale with it).
@@ -36,7 +41,7 @@ with no waves, game over or wave-survival mode.
 - Also in the spawn list: Ben, Big Ben (2.4 m), Gun, Grenade, Ball, Block, Beach ball.
 - One `spawn_item(name, pos)` registry in `main.gd` that all spawn paths use.
 
-## 3. Spawn menu
+## 3. Spawn menu ✅
 - **PC:** Tab opens a grid of item buttons (frees the mouse). Click an item to spawn
   it in front of you and close the menu.
 - **Phone:** a SPAWN button opens the same grid; tap an item. Touch input is
@@ -47,7 +52,7 @@ with no waves, game over or wave-survival mode.
 - Phone top row becomes SPAWN, SLOW, CLEAR, RESET (TOY/GRENADE/BEN move into
   the spawn menu).
 
-## 4. Sandbox tools
+## 4. Sandbox tools ✅
 - **Slow-mo:** `Engine.time_scale` 1.0 ↔ 0.3 (PC key **T**, phone SLOW). Also scale
   sound pitch to match.
 - **Clear all:** free everything in `toys` (PC **C**, phone CLEAR).
@@ -56,7 +61,7 @@ with no waves, game over or wave-survival mode.
   (PC **N**).
 - Update the in-world sign, the PC help text and the README with the new controls.
 
-## 5. Test and ship
+## 5. Test and ship (tests ✅, shipping still to do)
 - Extend the `--shot` test runs: spawn Bens, check they walk, flee from a gunshot,
   die from 3 shots and from a bat hit, and that a barrel chain-explodes.
 - Rebuild the Windows .exe and the phone APK (Phone preset), install on the phone

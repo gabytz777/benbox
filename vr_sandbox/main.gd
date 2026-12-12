@@ -1,5 +1,5 @@
 extends Node3D
-## VR sandbox: a room full of physics toys you can grab, throw and stack.
+## benbox: a VR sandbox, a room full of physics toys you can grab, throw and stack.
 
 const PALETTE := [
 	Color("ef476f"), Color("ffd166"), Color("06d6a0"), Color("118ab2"),
@@ -13,6 +13,21 @@ var camera: XRCamera3D
 var hands: Array = []
 var toys: Node3D
 var _cleanup_timer := 0.0
+
+## Kept from _build_environment() for the day / night switch.
+var env: Environment
+var sun: DirectionalLight3D
+var sky_mat: ProceduralSkyMaterial
+var night := false
+var slowmo := false
+const SLOWMO_SCALE := 0.3
+
+## Everything the spawn menus can make (see spawn_item()).
+const ITEMS := ["Ben", "Big Ben", "Gun", "Grenade", "Barrel", "Bat", "Crate",
+		"Ball", "Block", "Beach ball", "Toy"]
+## VR: item the A button spawns; X cycles it (shown on the left wrist).
+var selected_item := 0
+var wrist_label: Label3D
 
 
 func _ready() -> void:
@@ -34,7 +49,9 @@ func _ready() -> void:
 	add_child(toys)
 	spawn_layout()
 
-	if not vr_active:
+	if vr_active:
+		_build_wrist_label()
+	else:
 		_setup_desktop_preview()
 
 
@@ -51,10 +68,10 @@ func _on_session_begun() -> void:
 # ---------------------------------------------------------------- world
 
 func _build_environment() -> void:
-	var env := Environment.new()
+	env = Environment.new()
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
-	var sky_mat := ProceduralSkyMaterial.new()
+	sky_mat = ProceduralSkyMaterial.new()
 	sky_mat.sky_top_color = Color(0.32, 0.55, 0.92)
 	sky_mat.sky_horizon_color = Color(0.75, 0.85, 0.95)
 	sky_mat.ground_horizon_color = Color(0.75, 0.85, 0.95)
@@ -63,11 +80,15 @@ func _build_environment() -> void:
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
 	env.ambient_light_energy = 0.45
+	env.fog_enabled = true
+	env.fog_density = 0.0
+	env.fog_light_color = Color(0.35, 0.05, 0.04)
+	env.fog_sky_affect = 0.4
 	var we := WorldEnvironment.new()
 	we.environment = env
 	add_child(we)
 
-	var sun := DirectionalLight3D.new()
+	sun = DirectionalLight3D.new()
 	sun.rotation_degrees = Vector3(-55, -35, 0)
 	sun.light_energy = 1.1
 	sun.shadow_enabled = true
@@ -115,7 +136,7 @@ func _build_world() -> void:
 
 	# Instructions sign.
 	var sign := Label3D.new()
-	sign.text = "VR SANDBOX\n\nGrip / Trigger: grab & throw\nGun: hold grip, trigger shoots\nGrenade: let go to arm (2.5 s)\nA / X: spawn a toy\nB / Y: reset\nLeft stick: move\nRight stick: turn"
+	sign.text = "BENBOX\n\nGrip / Trigger: grab & throw\nGun: hold grip, trigger shoots\nBat: hold grip and swing\nGrenade: let go to arm (2.5 s)\nX: pick item (left wrist)\nA: spawn it    B / Y: reset\nRight stick click: slow-mo\nLeft stick: move\nRight stick: turn"
 	sign.font_size = 56
 	sign.outline_size = 12
 	sign.pixel_size = 0.0014
@@ -281,10 +302,132 @@ func spawn_layout() -> void:
 	for i in 3:
 		spawn_grenade(Vector3(-0.6 + i * 0.09, 0.8, -0.62))
 
-	# Ben targets: two big ones in front of the wall, a little one on the table.
-	spawn_ben(Vector3(0.9, 0.02, -2.8), 1.2)
-	spawn_ben(Vector3(-0.4, 0.02, -3.1), 1.2)
-	spawn_ben(Vector3(0.05, 0.77, -1.05), 0.3)
+	# Wandering Bens: two in front of the wall, a little one on the table.
+	spawn_npc(Vector3(0.9, 0.02, -2.8), 1.2)
+	spawn_npc(Vector3(-0.4, 0.02, -3.1), 1.2)
+	spawn_npc(Vector3(0.05, 0.77, -1.05), 0.3)
+
+	# Explosive barrels off to the right, and a bat leaning on the table.
+	for p in [Vector3(3.6, 0.38, -4.2), Vector3(4.2, 0.38, -4.5), Vector3(3.9, 0.38, -5.0)]:
+		spawn_barrel(p)
+	var bat := spawn_bat(Vector3(0.8, 0.45, -0.5))
+	bat.rotation = Vector3(-1.2, 0, 0)
+
+
+# ---------------------------------------------------------------- spawning
+
+## The one place every spawn path (keys, menus, VR buttons) goes through.
+func spawn_item(item: String, pos: Vector3) -> Node3D:
+	match item:
+		"Ben":
+			return spawn_npc(_on_ground(pos), 1.2)
+		"Big Ben":
+			return spawn_npc(_on_ground(pos), 2.4)
+		"Gun":
+			return spawn_gun(pos, random_color())
+		"Grenade":
+			return spawn_grenade(pos)
+		"Barrel":
+			return spawn_barrel(_on_ground(pos) + Vector3.UP * (ExplosiveBarrel.HEIGHT * 0.5 + 0.01))
+		"Bat":
+			return spawn_bat(pos)
+		"Crate":
+			return spawn_toy("box", Vector3(0.4, 0.4, 0.4), pos, Color(0.75, 0.55, 0.3), 80.0)
+		"Ball":
+			return spawn_toy("ball", Vector3(0.1, 0, 0), pos, random_color(), 1500.0)
+		"Block":
+			return spawn_toy("box", Vector3(0.25, 0.25, 0.25), pos, random_color(), 120.0)
+		"Beach ball":
+			return spawn_toy("ball", Vector3(0.25, 0, 0), pos, Color("f15bb5"), 15.0)
+		_:
+			spawn_random(pos)
+			return null
+
+
+## Spawn an item in front of the camera, further away for big things.
+func spawn_in_front(item: String) -> Node3D:
+	var dist: float = {"Ben": 1.6, "Big Ben": 2.6, "Barrel": 1.3, "Crate": 1.2,
+			"Block": 1.1, "Beach ball": 1.2}.get(item, 0.8)
+	var fwd := -camera.global_basis.z
+	if dist > 1.0:
+		fwd.y = 0.0
+		fwd = fwd.normalized()
+	return spawn_item(item, camera.global_position + fwd * dist)
+
+
+## The point on the floor (or table) under pos.
+func _on_ground(pos: Vector3) -> Vector3:
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 0.5, pos + Vector3.DOWN * 10.0, 1)
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	if r.is_empty() or r.collider is RigidBody3D:
+		return Vector3(pos.x, 0.02, pos.z)
+	return r.position + Vector3.UP * 0.02
+
+
+func spawn_barrel(pos: Vector3) -> ExplosiveBarrel:
+	var b := ExplosiveBarrel.new()
+	b.setup(self)
+	toys.add_child(b)
+	b.global_position = pos
+	return b
+
+
+## A baseball bat with its handle at the origin; it points along -Z like the gun.
+func spawn_bat(pos: Vector3) -> RigidBody3D:
+	var bat := RigidBody3D.new()
+	bat.add_to_group("grabbable")
+	bat.add_to_group("bat")
+	bat.collision_layer = 1
+	bat.collision_mask = 1 | 2
+	bat.mass = 1.0
+	bat.continuous_cd = true
+	bat.set_meta("damage_mult", 2.5)
+	var wood := StandardMaterial3D.new()
+	wood.albedo_color = Color(0.8, 0.6, 0.38)
+	wood.roughness = 0.55
+	var barrel := CylinderMesh.new()
+	barrel.top_radius = 0.034    # top = the hitting end (-Z after the rotation)
+	barrel.bottom_radius = 0.016
+	barrel.height = 0.62
+	barrel.radial_segments = 14
+	var mi := MeshInstance3D.new()
+	mi.mesh = barrel
+	mi.material_override = wood
+	mi.rotation.x = -PI / 2
+	mi.position = Vector3(0, 0, -0.39)
+	bat.add_child(mi)
+	var tape := StandardMaterial3D.new()
+	tape.albedo_color = Color(0.1, 0.1, 0.12)
+	var handle := CylinderMesh.new()
+	handle.top_radius = 0.017
+	handle.bottom_radius = 0.019
+	handle.height = 0.18
+	handle.radial_segments = 10
+	var hi := MeshInstance3D.new()
+	hi.mesh = handle
+	hi.material_override = tape
+	hi.rotation.x = -PI / 2
+	hi.position = Vector3(0, 0, 0.0)
+	bat.add_child(hi)
+	var knob := SphereMesh.new()
+	knob.radius = 0.026
+	knob.height = 0.03
+	var ki := MeshInstance3D.new()
+	ki.mesh = knob
+	ki.material_override = tape
+	ki.position = Vector3(0, 0, 0.09)
+	bat.add_child(ki)
+	var cs := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.032
+	shape.height = 0.8
+	cs.shape = shape
+	cs.rotation.x = PI / 2
+	cs.position = Vector3(0, 0, -0.3)
+	bat.add_child(cs)
+	toys.add_child(bat)
+	bat.global_position = pos
+	return bat
 
 
 # ---------------------------------------------------------------- targets & guns
@@ -293,15 +436,30 @@ var _ben_mesh: Mesh
 var _ben_tex: Texture2D
 
 
-func spawn_ben(pos: Vector3, h: float) -> ShootTarget:
+func spawn_npc(pos: Vector3, h: float) -> BenNPC:
 	if _ben_mesh == null:
 		_ben_mesh = load("res://models/ben.obj")
 		_ben_tex = load("res://models/ben.png")
-	var ben := ShootTarget.new()
-	ben.setup(_ben_mesh, _ben_tex, h)
+	var ben := BenNPC.new()
+	ben.setup_npc(self, _ben_mesh, _ben_tex, h)
 	toys.add_child(ben)
 	ben.global_position = pos
+	ben.rotation.y = randf() * TAU
 	return ben
+
+
+func is_held(b: Object) -> bool:
+	for h in hands:
+		if h.held == b:
+			return true
+	return false
+
+
+## A loud noise at pos: Bens within radius run away from it.
+func alert(pos: Vector3, radius: float) -> void:
+	for b in get_tree().get_nodes_in_group("npc"):
+		if b.global_position.distance_to(pos) < radius:
+			b.flee(pos)
 
 
 func _gun_part(gun: Node3D, mesh: Mesh, pos: Vector3, rot_x: float, color: Color) -> void:
@@ -403,6 +561,7 @@ func fire_gun(gun: RigidBody3D, hand: VRHand) -> void:
 	_muzzle_flash(muzzle.global_position)
 	_play_sound(_get_sound("shot"), muzzle.global_position, 0.0)
 	hand.pulse(0.9, 0.06)
+	alert(muzzle.global_position, 9.0)
 
 
 func spawn_grenade(pos: Vector3) -> Grenade:
@@ -417,23 +576,29 @@ const BLAST_RADIUS := 4.5
 var explosions := 0
 
 
-func explode(pos: Vector3) -> void:
+## power scales the blast radius and force: grenades are 1.0, barrels 1.5.
+func explode(pos: Vector3, power := 1.0) -> void:
+	var radius := BLAST_RADIUS * power
 	for b in toys.get_children():
 		if not (b is RigidBody3D) or b.is_queued_for_deletion():
 			continue
 		var offset: Vector3 = b.global_position - pos
 		var d := offset.length()
-		if d > BLAST_RADIUS:
+		if d > radius:
 			continue
-		var falloff := 1.0 - d / BLAST_RADIUS
-		if b is Grenade and d < 2.0:
+		var falloff := 1.0 - d / radius
+		if b is Grenade and d < 2.0 * power:
 			b.arm(randf_range(0.12, 0.3))  # chain reaction
 		var dir := (offset + Vector3.UP * 0.4).normalized()
 		b.sleeping = false
-		b.apply_central_impulse(dir * 14.0 * falloff * b.mass)
+		b.apply_central_impulse(dir * 14.0 * power * falloff * b.mass)
 		b.apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-1, 1), randf_range(-1, 1)) * falloff * b.mass * 0.3)
-		if b.has_method("on_shot") and falloff > 0.15:
+		if b.has_method("on_blast"):
+			if falloff > 0.1:
+				b.on_blast(120.0 * power * falloff, pos)
+		elif b.has_method("on_shot") and falloff > 0.15:
 			b.on_shot(b.global_position)
+	alert(pos, radius * 2.5)
 
 	# Fireball, flash and boom.
 	var ball := MeshInstance3D.new()
@@ -449,7 +614,7 @@ func explode(pos: Vector3) -> void:
 	ball.global_position = pos
 	ball.scale = Vector3.ONE * 0.1
 	var tw := ball.create_tween().set_parallel()
-	tw.tween_property(ball, "scale", Vector3.ONE * 1.3, 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	tw.tween_property(ball, "scale", Vector3.ONE * 1.3 * power, 0.3).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
 	tw.tween_property(fire, "albedo_color", Color(0.3, 0.3, 0.3, 0.0), 0.45)
 	tw.chain().tween_callback(ball.queue_free)
 
@@ -463,7 +628,7 @@ func explode(pos: Vector3) -> void:
 	lt.tween_property(light, "light_energy", 0.0, 0.4)
 	lt.tween_callback(light.queue_free)
 
-	_play_sound(_get_sound("boom"), pos, 8.0, 12.0)
+	_play_sound(_get_sound("boom"), pos, 8.0 + (power - 1.0) * 3.0, 12.0)
 	explosions += 1
 	for h in hands:
 		var d: float = h.global_position.distance_to(pos)
@@ -531,7 +696,7 @@ func _get_sound(kind: String) -> AudioStreamWAV:
 	if _sounds.has(kind):
 		return _sounds[kind]
 	var rate := 22050
-	var dur: float = {"shot": 0.35, "boom": 1.6, "beep": 0.06}.get(kind, 0.4)
+	var dur: float = {"shot": 0.35, "boom": 1.6, "beep": 0.06, "oof": 0.32, "die": 1.0}.get(kind, 0.4)
 	var n := int(rate * dur)
 	var data := PackedByteArray()
 	data.resize(n * 2)
@@ -550,6 +715,16 @@ func _get_sound(kind: String) -> AudioStreamWAV:
 				s += (randf() * 2.0 - 1.0) * 0.8
 		elif kind == "beep":
 			s = sin(t * TAU * 1900.0) * 0.5
+		elif kind == "oof":
+			# Low-passed buzz with a falling pitch: a grunt.
+			phase += (200.0 - 90.0 * t / dur) / rate
+			var saw := fmod(phase, 1.0) * 2.0 - 1.0
+			lp += (saw - lp) * 0.18
+			s = lp * minf(t * 60.0, 1.0) * exp(-t * 7.0) * 1.6
+		elif kind == "die":
+			# Long sad slide down with a wobble.
+			phase += TAU * (420.0 * exp(-t * 2.2) + 60.0) * (1.0 + sin(t * TAU * 7.0) * 0.03) / rate
+			s = (sin(phase) * 0.6 + sin(phase * 2.0) * 0.2) * minf(t * 30.0, 1.0) * (1.0 - t / dur)
 		else:
 			phase += TAU * (260.0 + 520.0 * exp(-t * 9.0)) / rate
 			s = sin(phase) * exp(-t * 6.0) * 0.7
@@ -563,12 +738,17 @@ func _get_sound(kind: String) -> AudioStreamWAV:
 	return wav
 
 
-func _play_sound(stream: AudioStream, p: Vector3, db: float, unit_size := 1.0) -> void:
+## Play one of the synthesized sounds by name ("oof", "die", "shot", ...).
+func play_sfx(kind: String, p: Vector3, db := 0.0, pitch := 1.0) -> void:
+	_play_sound(_get_sound(kind), p, db, 1.0, pitch)
+
+
+func _play_sound(stream: AudioStream, p: Vector3, db: float, unit_size := 1.0, pitch := 1.0) -> void:
 	var player := AudioStreamPlayer3D.new()
 	player.stream = stream
 	player.volume_db = db
 	player.unit_size = unit_size
-	player.pitch_scale = randf_range(0.92, 1.08)
+	player.pitch_scale = randf_range(0.92, 1.08) * pitch * Engine.time_scale
 	add_child(player)
 	player.global_position = p
 	player.play()
@@ -576,12 +756,73 @@ func _play_sound(stream: AudioStream, p: Vector3, db: float, unit_size := 1.0) -
 
 
 func reset_scene() -> void:
+	clear_all()
+	await get_tree().physics_frame
+	spawn_layout()
+
+
+# ---------------------------------------------------------------- sandbox tools
+
+func clear_all() -> void:
 	for h in hands:
 		h.release(false)
 	for t in toys.get_children():
 		t.queue_free()
-	await get_tree().physics_frame
-	spawn_layout()
+
+
+func toggle_slowmo() -> void:
+	slowmo = not slowmo
+	Engine.time_scale = SLOWMO_SCALE if slowmo else 1.0
+
+
+## Tween between a sunny day and a dark red-sky night with fog.
+func toggle_night() -> void:
+	night = not night
+	var tw := create_tween().set_parallel().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
+	tw.set_ignore_time_scale(true)
+	var d := 1.5
+	if night:
+		tw.tween_property(sky_mat, "sky_top_color", Color(0.06, 0.01, 0.02), d)
+		tw.tween_property(sky_mat, "sky_horizon_color", Color(0.45, 0.06, 0.04), d)
+		tw.tween_property(sky_mat, "ground_horizon_color", Color(0.45, 0.06, 0.04), d)
+		tw.tween_property(sky_mat, "ground_bottom_color", Color(0.05, 0.02, 0.02), d)
+		tw.tween_property(sun, "light_energy", 0.25, d)
+		tw.tween_property(sun, "light_color", Color(1.0, 0.45, 0.35), d)
+		tw.tween_property(env, "ambient_light_energy", 0.25, d)
+		tw.tween_property(env, "fog_density", 0.06, d)
+	else:
+		tw.tween_property(sky_mat, "sky_top_color", Color(0.32, 0.55, 0.92), d)
+		tw.tween_property(sky_mat, "sky_horizon_color", Color(0.75, 0.85, 0.95), d)
+		tw.tween_property(sky_mat, "ground_horizon_color", Color(0.75, 0.85, 0.95), d)
+		tw.tween_property(sky_mat, "ground_bottom_color", Color(0.3, 0.35, 0.3), d)
+		tw.tween_property(sun, "light_energy", 1.1, d)
+		tw.tween_property(sun, "light_color", Color.WHITE, d)
+		tw.tween_property(env, "ambient_light_energy", 0.45, d)
+		tw.tween_property(env, "fog_density", 0.0, d)
+
+
+# ---------------------------------------------------------------- VR item picker
+
+func _build_wrist_label() -> void:
+	wrist_label = Label3D.new()
+	wrist_label.font_size = 48
+	wrist_label.outline_size = 10
+	wrist_label.pixel_size = 0.0008
+	wrist_label.position = Vector3(0.0, 0.035, 0.07)
+	wrist_label.rotation_degrees = Vector3(-60, 0, 0)
+	wrist_label.modulate = Color(1, 0.9, 0.4)
+	hands[0].add_child(wrist_label)
+	_update_wrist_label()
+
+
+func cycle_item() -> void:
+	selected_item = (selected_item + 1) % ITEMS.size()
+	_update_wrist_label()
+
+
+func _update_wrist_label() -> void:
+	if wrist_label:
+		wrist_label.text = "A: spawn\n< %s >" % ITEMS[selected_item]
 
 
 func _physics_process(delta: float) -> void:
@@ -607,6 +848,8 @@ var crosshair: Label
 ## Phone mode: on-screen touch controls instead of mouse and keyboard.
 var touch_mode := false
 var touch: TouchUI
+## Esc pause menu and Tab spawn menu.
+var menu: GameMenu
 
 
 func _setup_desktop_preview() -> void:
@@ -624,6 +867,9 @@ func _setup_desktop_preview() -> void:
 		touch = TouchUI.new()
 		touch.setup(self)
 		add_child(touch)
+	menu = GameMenu.new()
+	menu.setup(self)
+	add_child(menu)
 
 	var idx := args.find("--shot")
 	if idx >= 0 and idx + 1 < args.size():
@@ -645,34 +891,24 @@ func touch_reach() -> void:
 	reach = 0.35 if reach > 0.7 else reach + 0.2
 
 
-func touch_spawn(kind: String) -> void:
-	var p := camera.global_position - camera.global_basis.z * 0.8
-	match kind:
-		"grenade":
-			spawn_grenade(p)
-		"ben":
-			p = camera.global_position - camera.global_basis.z * 1.5
-			p.y = 0.05
-			spawn_ben(p, 1.2)
-		_:
-			spawn_random(p)
-
-
 func _build_hud() -> void:
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	var help := Label.new()
 	if touch_mode:
 		help.text = "Left side: walk   Drag: look   Aim the + at something and hold GRAB\n" + \
-			"Guns: tap GRAB again to shoot   Grenades: let go or THROW, boom in 2.5 s"
+			"Guns: tap GRAB again to shoot   Grenades: let go or THROW, boom in 2.5 s\n" + \
+			"SPAWN: pick an item   SLOW: slow-mo   MENU: pause"
 	else:
-		help.text = "VR SIMULATOR (no headset)\n" + \
+		help.text = "BENBOX  -  VR simulator (no headset)\n" + \
 		"Mouse: look    WASD: walk    Shift: run\n" + \
 		"Left click (hold): right hand grab    Right click (hold): left hand grab\n" + \
 		"Let go while flicking the mouse to throw    E / Q: throw right / left hand\n" + \
 		"Guns stay in your hand: click again to SHOOT, E / Q to drop-throw\n" + \
 		"Grenades: grab, then let go or press E / Q to throw. BOOM after 2.5 s\n" + \
-		"Scroll: reach    F: spawn toy    G: spawn grenade    B: spawn Ben    R: reset    Esc: free mouse"
+		"Bat: hold the click and swing the mouse    Barrels explode when shot or hit hard\n" + \
+		"Tab: spawn menu    F: toy    G: grenade    B: Ben    Scroll: reach\n" + \
+		"T: slow-mo    C: clear all    N: day / night    R: reset    Esc: menu"
 	var vh := get_viewport().get_visible_rect().size.y
 	help.position = Vector2(14, 10)
 	help.add_theme_font_size_override("font_size", int(vh * 0.028) if touch_mode else 15)
@@ -732,6 +968,8 @@ func _process(delta: float) -> void:
 		return
 	camera.rotation = Vector3(pitch, yaw, 0)
 
+	# The player keeps normal speed in slow-mo.
+	delta /= Engine.time_scale
 	var dir := Vector3.ZERO
 	if Input.is_physical_key_pressed(KEY_W): dir.z -= 1
 	if Input.is_physical_key_pressed(KEY_S): dir.z += 1
@@ -777,18 +1015,20 @@ func _unhandled_input(event: InputEvent) -> void:
 			reach = maxf(reach - 0.05, 0.25)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.physical_keycode:
-			KEY_ESCAPE:
-				Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 			KEY_F:
-				spawn_random(camera.global_position - camera.global_basis.z * 0.9)
+				spawn_in_front("Toy")
 			KEY_R:
 				reset_scene()
 			KEY_G:
-				spawn_grenade(camera.global_position - camera.global_basis.z * 0.7)
+				spawn_in_front("Grenade")
 			KEY_B:
-				var p := camera.global_position - camera.global_basis.z * 1.5
-				p.y = 0.05
-				spawn_ben(p, 1.2)
+				spawn_in_front("Ben")
+			KEY_T:
+				toggle_slowmo()
+			KEY_C:
+				clear_all()
+			KEY_N:
+				toggle_night()
 			KEY_E:
 				hands[1].throw_forward(-camera.global_basis.z)
 			KEY_Q:
@@ -828,6 +1068,12 @@ func _take_screenshot(path: String) -> void:
 			await get_tree().process_frame
 		get_viewport().get_texture().get_image().save_png(path)
 		get_tree().quit()
+		return
+	if OS.get_cmdline_user_args().has("--npc-test"):
+		await _npc_test(path)
+		return
+	if OS.get_cmdline_user_args().has("--menu-test"):
+		await _menu_test(path)
 		return
 	if touch_mode:
 		# Simulated fingers: tap GRAB RIGHT on a gun, walk with the stick, shoot a Ben.
@@ -909,4 +1155,136 @@ func _take_screenshot(path: String) -> void:
 	print("ben hits: ", ben.hits, "  ben pos: ", ben.global_position)
 	get_viewport().get_texture().get_image().save_png(path)
 	print("Saved screenshot to ", path)
+	get_tree().quit()
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().physics_frame
+
+
+func _save_shot(path: String, tag: String) -> void:
+	await RenderingServer.frame_post_draw
+	var p := path.get_basename() + "_" + tag + ".png"
+	get_viewport().get_texture().get_image().save_png(p)
+	print("Saved ", p)
+
+
+## --npc-test: Bens walk, flee from a gunshot, die from 3 shots and from a
+## bat, and a barrel sets off the others.
+func _npc_test(path: String) -> void:
+	var bens: Array = get_tree().get_nodes_in_group("npc")
+	var starts: Array = bens.map(func(b): return b.global_position)
+	await _frames(300)
+	var walked := 0.0
+	for k in bens.size():
+		walked = maxf(walked, starts[k].distance_to(bens[k].global_position))
+	print("TEST walk: furthest Ben moved %.2f m in 5 s (want > 0.5)" % walked)
+
+	# Pick up a gun, then shoot the first big Ben until it dies.
+	var gun: Node3D = get_tree().get_nodes_in_group("gun")[1]
+	for i in 40:
+		_look_at_point(gun.global_position)
+		await get_tree().physics_frame
+	hands[1].desktop_grip = 1.0
+	await _frames(10)
+	hands[1].desktop_grip = 0.0
+	await _frames(5)
+	print("TEST holding gun: ", hands[1].held == gun)
+	var target: BenNPC = bens[0]
+	var others: Array = bens.filter(func(b): return b != target and b.height > 1.0)
+	for i in 400:
+		if not target.is_alive():
+			break
+		_look_at_point(target.global_position + Vector3.UP * 0.7)
+		if i % 25 == 5:
+			hands[1].desktop_grip = 1.0
+		elif i % 25 == 10:
+			hands[1].desktop_grip = 0.0
+		if i == 12:
+			print("TEST flee after first shot: ", others.map(func(b): return BenNPC.Mode.keys()[b.mode]))
+		await get_tree().physics_frame
+	print("TEST shots to kill: hits=%d hp=%d mode=%s (want 3, DEAD)" % [target.hits, target.hp, BenNPC.Mode.keys()[target.mode]])
+	await _frames(30)
+	await _save_shot(path, "dead")
+	hands[1].desktop_grip = 0.0
+	await _frames(5)
+	hands[1].release(false)
+	hands[1].gripping = false
+
+	# Bat: pick one up off the floor and swing it through a Ben in front of us.
+	camera.position = Vector3(6, 1.6, 4)
+	var fwd := Vector3(0, 0, -1)
+	var bat := spawn_bat(Vector3(6, 0.05, 4) + fwd * 0.9)
+	bat.rotation.y = PI / 2
+	await _frames(30)
+	for i in 30:
+		_look_at_point(bat.global_position + bat.global_basis.z * -0.3)
+		await get_tree().physics_frame
+	hands[1].desktop_grip = 1.0
+	await _frames(15)
+	print("TEST holding bat: ", hands[1].held == bat)
+	var vic := spawn_npc(Vector3(6, 0.02, 4) + fwd * 1.0, 1.2)
+	vic.freeze = true
+	await _frames(20)
+	vic.freeze = false
+	var swings := 0
+	var hp_log := []
+	while vic.is_alive() and swings < 10:
+		swings += 1
+		# Stand it back up in the same spot for the next swing.
+		vic.global_transform = Transform3D(Basis.IDENTITY, Vector3(6, 0.02, 4) + fwd * 1.0)
+		vic.linear_velocity = Vector3.ZERO
+		vic.angular_velocity = Vector3.ZERO
+		# Wind up to the right, then a fast sweep to the left.
+		for i in 20:
+			yaw = lerpf(yaw, -1.3, 0.3)
+			pitch = -0.8
+			await get_tree().physics_frame
+		for i in 8:
+			yaw += 0.35
+			await get_tree().physics_frame
+			if swings == 1 and i == 3:
+				await _save_shot(path, "swing")
+		await _frames(20)
+		hp_log.append(int(vic.hp))
+	print("TEST bat: HP after each swing ", hp_log, "  dead: ", not vic.is_alive())
+	hands[1].desktop_grip = 0.0
+	await _frames(5)
+
+	# Barrels: shoot one, the blast should set off the others.
+	var barrels: Array = get_tree().get_nodes_in_group("barrel")
+	camera.position = Vector3(1.5, 1.8, -0.5)
+	_look_at_point(barrels[0].global_position)
+	await _frames(5)
+	var n0 := explosions
+	barrels[0].on_shot(barrels[0].global_position)
+	await _frames(12)
+	await _save_shot(path, "barrels")
+	await _frames(60)
+	print("TEST barrel chain: %d explosions from %d barrels, %d left (want %d, 0)" % [
+			explosions - n0, barrels.size(), get_tree().get_nodes_in_group("barrel").size(), barrels.size()])
+	get_tree().quit()
+
+
+## --menu-test: the pause and spawn menus, slow-mo and night.
+func _menu_test(path: String) -> void:
+	await _frames(30)
+	menu.open_pause()
+	await _frames(2)
+	print("TEST paused: ", get_tree().paused)
+	await _save_shot(path, "pause")
+	menu._on_slow()
+	menu._on_night()
+	print("TEST slow-mo: time_scale=", Engine.time_scale)
+	menu.open_spawn()
+	await RenderingServer.frame_post_draw
+	await _save_shot(path, "spawn")
+	var before := toys.get_child_count()
+	menu._spawn("Barrel")
+	await _frames(2)
+	print("TEST spawn from menu: paused=%s toys %d -> %d" % [get_tree().paused, before, toys.get_child_count()])
+	for i in 120:
+		await get_tree().process_frame
+	await _save_shot(path, "night")
 	get_tree().quit()

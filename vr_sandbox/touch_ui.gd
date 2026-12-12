@@ -18,10 +18,11 @@ const BUTTONS := [
 	["grip_l", "GRAB\nLEFT", Color(0.25, 0.5, 0.95)],
 	["throw", "THROW", Color(1.0, 0.6, 0.2)],
 	["reach", "REACH", Color(0.6, 0.6, 0.65)],
-	["spawn", "TOY", Color(0.3, 0.8, 0.5)],
-	["grenade", "GRENADE", Color(0.4, 0.6, 0.25)],
-	["ben", "BEN", Color(0.8, 0.6, 0.35)],
+	["spawn", "SPAWN", Color(0.3, 0.8, 0.5)],
+	["slow", "SLOW", Color(0.45, 0.55, 0.95)],
+	["clear", "CLEAR", Color(0.8, 0.6, 0.35)],
 	["reset", "RESET", Color(0.5, 0.5, 0.55)],
+	["menu", "MENU", Color(0.35, 0.35, 0.4)],
 ]
 
 
@@ -75,7 +76,8 @@ func _process(_delta: float) -> void:
 	_place("throw", Rect2(s.x - 31 * u, s.y - 52 * u, 28 * u, 16 * u), u)
 	_place("reach", Rect2(s.x - 52 * u, s.y - 20 * u, 18 * u, 16 * u), u)
 	_place("grip_l", Rect2(3 * u, 24 * u, 25 * u, 24 * u), u)
-	var top := ["reset", "ben", "grenade", "spawn"]
+	_lit("slow", main.slowmo)
+	var top := ["menu", "reset", "clear", "slow", "spawn"]
 	for i in top.size():
 		_place(top[i], Rect2(s.x - (i + 1) * 20 * u, 3 * u, 18 * u, 11 * u), u)
 
@@ -126,13 +128,26 @@ func _down(i: int, pos: Vector2) -> void:
 				"throw": main.touch_throw()
 				"reach": main.touch_reach()
 				"reset": main.reset_scene()
-				_: main.touch_spawn(name)
+				"clear": main.clear_all()
+				"slow": main.toggle_slowmo()
+				"spawn": main.menu.open_spawn()
+				"menu": main.menu.open_pause()
 			return
 	if pos.x < s.x * 0.45 and pos.y > s.y * 0.45:
 		_touches[i] = {"role": "stick", "origin": pos}
 		stick = Vector2.ZERO
 	else:
 		_touches[i] = {"role": "look"}
+
+
+## A menu opened: forget fingers that are down (their release goes to the menu).
+func clear_touches() -> void:
+	for t in _touches.values():
+		_lit(t.role, false)
+	_touches.clear()
+	stick = Vector2.ZERO
+	grip_r = false
+	grip_l = false
 
 
 func _drag(i: int, pos: Vector2, rel: Vector2) -> void:
@@ -152,7 +167,8 @@ func _up(i: int) -> void:
 		return
 	var role: String = _touches[i].role
 	_touches.erase(i)
-	_lit(role, false)
+	if role != "slow":
+		_lit(role, false)
 	match role:
 		"grip_r": grip_r = false
 		"grip_l": grip_l = false
