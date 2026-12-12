@@ -26,6 +26,13 @@ const BUTTONS := [
 ]
 
 
+## Shown only while playing (not on the title screen).
+func set_active(on: bool) -> void:
+	visible = on
+	set_process_input(on)
+	clear_touches()
+
+
 func setup(m: Node) -> void:
 	main = m
 	layer = 10
@@ -77,7 +84,15 @@ func _process(_delta: float) -> void:
 	_place("reach", Rect2(s.x - 52 * u, s.y - 20 * u, 18 * u, 16 * u), u)
 	_place("grip_l", Rect2(3 * u, 24 * u, 25 * u, 24 * u), u)
 	_lit("slow", main.slowmo)
-	var top := ["menu", "reset", "clear", "slow", "spawn"]
+	# Sandbox-only buttons hide in levels, and locked tools stay hidden.
+	var top := ["menu", "reset"]
+	if main.mode == "sandbox":
+		top.append("clear")
+		if Game.is_unlocked("slowmo"):
+			top.append("slow")
+		top.append("spawn")
+	for name in ["clear", "slow", "spawn"]:
+		_buttons[name].visible = top.has(name)
 	for i in top.size():
 		_place(top[i], Rect2(s.x - (i + 1) * 20 * u, 3 * u, 18 * u, 11 * u), u)
 
@@ -119,7 +134,7 @@ func _input(event: InputEvent) -> void:
 func _down(i: int, pos: Vector2) -> void:
 	var s := get_viewport().get_visible_rect().size
 	for name in _buttons:
-		if (_buttons[name] as Panel).get_rect().has_point(pos):
+		if (_buttons[name] as Panel).visible and (_buttons[name] as Panel).get_rect().has_point(pos):
 			_touches[i] = {"role": name}
 			_lit(name, true)
 			match name:
@@ -130,8 +145,8 @@ func _down(i: int, pos: Vector2) -> void:
 				"reset": main.reset_scene()
 				"clear": main.clear_all()
 				"slow": main.toggle_slowmo()
-				"spawn": main.menu.open_spawn()
-				"menu": main.menu.open_pause()
+				"spawn": main.ui.show_spawn()
+				"menu": main.ui.show_pause()
 			return
 	if pos.x < s.x * 0.45 and pos.y > s.y * 0.45:
 		_touches[i] = {"role": "stick", "origin": pos}

@@ -30,6 +30,8 @@ var palm_velocity := Vector3.ZERO
 var _prev_palm := Vector3.ZERO
 ## Bats are held at this angle to the aim ray: pointing up and forward.
 const BAT_GRIP := Vector3(deg_to_rad(55), 0, 0)
+## On PC the bat points along the crosshair, so it sweeps through what you look at.
+const BAT_GRIP_PC := Vector3.ZERO
 var snap_ready := true
 var trigger_armed := false
 
@@ -141,7 +143,15 @@ func _process(delta: float) -> void:
 			right = right.normalized()
 			origin.global_position += (right * stick.x + fwd * stick.y) * MOVE_SPEED * delta
 	else:
-		if snap_ready and absf(stick.x) > 0.7:
+		if Game.settings.smooth_turn:
+			if absf(stick.x) > 0.2:
+				var pivot := cam.global_position
+				var t3 := origin.global_transform
+				t3.origin -= pivot
+				t3 = t3.rotated(Vector3.UP, -stick.x * 2.2 * delta)
+				t3.origin += pivot
+				origin.global_transform = t3
+		elif snap_ready and absf(stick.x) > 0.7:
 			snap_ready = false
 			var pivot := cam.global_position
 			var t3 := origin.global_transform
@@ -162,6 +172,12 @@ func pulse(amp: float, dur: float) -> void:
 
 func _holding_gun() -> bool:
 	return held != null and is_instance_valid(held) and held.is_in_group("gun")
+
+
+## On PC and phones, guns and bats stay in the hand until thrown (E / Q).
+func _sticky() -> bool:
+	return desktop_mode and held != null and is_instance_valid(held) \
+			and (held.is_in_group("gun") or held.is_in_group("bat"))
 
 
 ## Guns and bats are held in a fixed pose along the aim ray.
@@ -187,7 +203,13 @@ func _physics_process(delta: float) -> void:
 		palm_velocity = (pp - _prev_palm) / maxf(delta, 0.0001)
 	_prev_palm = pp
 	var want := maxf(_grip(), _trigger())
-	if _holding_gun():
+	if _sticky() and not _holding_gun():
+		# PC bat: stays in hand; clicks do nothing.
+		if want > 0.6:
+			gripping = true
+		elif want < 0.35:
+			gripping = false
+	elif _holding_gun():
 		if desktop_mode:
 			# PC: the gun stays in hand; each new click shoots.
 			if want > 0.6 and not gripping:
@@ -218,6 +240,21 @@ func _physics_process(delta: float) -> void:
 			held = null
 		else:
 			_drive_held(delta)
+
+
+## Put body straight into this hand (levels hand you a bat, for example).
+func force_grab(best: RigidBody3D) -> void:
+	for other in main.hands:
+		if other != self and other.held == best:
+			other.release(false)
+	release(false)
+	held = best
+	trigger_armed = false
+	held_offset = Transform3D.IDENTITY if _fixed_pose(best) else Transform3D.IDENTITY
+	best.gravity_scale = 0.0
+	best.sleeping = false
+	best.add_collision_exception_with(palm_body)
+	gripping = desktop_grip > 0.6
 
 
 func _try_grab() -> void:
@@ -268,7 +305,8 @@ func _drive_held(delta: float) -> void:
 	if held.is_in_group("gun"):
 		target = Transform3D(_aim_basis().orthonormalized(), grab_point.global_position)
 	elif held.is_in_group("bat"):
-		target = Transform3D(_aim_basis().orthonormalized() * Basis.from_euler(BAT_GRIP), grab_point.global_position)
+		var grip := BAT_GRIP_PC if desktop_mode else BAT_GRIP
+		target = Transform3D(_aim_basis().orthonormalized() * Basis.from_euler(grip), grab_point.global_position)
 	var cur := held.global_transform
 	if not desktop_mode and cur.origin.distance_to(target.origin) > 0.6:
 		release(false)
@@ -309,9 +347,11 @@ func release(throw: bool) -> void:
 			if b is Grenade:
 				b.arm()  # letting go of a grenade pulls the pin
 		# Let it clear the palm before the palm can collide with it again.
+		var wb: WeakRef = weakref(b)   # b may be freed before the timer fires (map change)
 		get_tree().create_timer(0.3).timeout.connect(func():
-			if is_instance_valid(b) and b != held and is_instance_valid(palm_body):
-				b.remove_collision_exception_with(palm_body))
+			var body = wb.get_ref()
+			if body and body != held and is_instance_valid(palm_body):
+				body.remove_collision_exception_with(palm_body))
 	held = null
 
 

@@ -1,82 +1,157 @@
 # benbox
 
-A physics sandbox for VR (Meta Quest) made with **Godot 4.8**. You get two hands
-you control with the controllers and a room of toys to grab, throw and stack. There
-are also pistols, grenades, a baseball bat, explosive barrels and Talking Ben NPCs
-that wander around, run from gunshots, get knocked over and can be killed. Without a headset the game runs
-as a **PC VR simulator**, controlled with mouse and keyboard.
+A physics playground full of **Bens**, made with **Godot 4.8**, for **PC and Android phones**.
+Grab, throw, shoot, bat and blow things up across 10 challenge levels and 4 sandbox maps.
+Earn stars to unlock new items, maps and tools.
 
-## Play / keep working on it on another PC
+## What's in it
+- **10 challenge levels**, each scoring 1–3 stars:
+  - First Steps
+  - Rooftop Rumble
+  - One Shot
+  - Batting Cage
+  - Handle With Care
+  - Bank Shot
+  - Strike!
+  - Pest Control
+  - Bounce House
+  - Big Ben (a boss)
+- **4 maps** for the sandbox: Room, Rooftop, Warehouse and Playground.
+- **Talking Ben NPCs** (a third-party fan model in `models/`). They wander, flee from gunshots, chase you in some levels, get knocked over or dizzy, catch fire, and can be knocked out.
+- **Items**:
+  - Gun
+  - Grenade
+  - Explosive barrel
+  - Baseball bat
+  - Crate
+  - Ball
+  - Block
+  - Beach ball
+  - Trampoline
+  - Fan
+  - Big Ben
+- **Unlocks by stars**:
 
+  | Stars | Unlock |
+  |---|---|
+  | 2 | Grenade |
+  | 4 | Bat |
+  | 6 | Barrel |
+  | 8 | Slow-mo |
+  | 9 | Rooftop |
+  | 12 | Big Ben |
+  | 14 | Night |
+  | 15 | Warehouse |
+  | 17 | Trampoline |
+  | 19 | Fan |
+  | 21 | Playground |
+
+- **Title screen, level select, settings** (volumes, mouse sensitivity, fullscreen, controls help) and a **save file** that keeps stars, best times and settings.
+- Music and sound effects are generated in code, so there are no audio files.
+- Particles and screen shake.
+
+## Play it / work on it
 1. Download **Godot 4.8 (standard, not .NET)** from https://godotengine.org/download
 2. Clone this repo, open Godot, click **Import** and pick `vr_sandbox/project.godot`.
-3. Press **F5** to run it. With no headset connected it starts the PC simulator.
+3. Press **F5** to run it.
 
-### PC simulator controls
+### PC controls
 | Input | Action |
 |---|---|
 | Mouse | look |
 | WASD / Shift | walk / run |
-| Left click (hold) | right hand grab (it pulls what the crosshair points at) |
+| Left click (hold) | right hand grab (pulls what the crosshair points at) |
 | Right click (hold) | left hand grab |
 | Let go while flicking the mouse | throw |
 | E / Q | throw what the right / left hand holds |
-| Holding a gun | it stays in your hand; each click shoots |
+| Gun | stays in your hand; each click shoots |
+| Bat | stays in your hand; aim at a Ben and swing the mouse sideways |
+| Grenade | let go or throw it; it explodes 2.5 s later |
 | Scroll | hand reach |
-| Grenade | grab it, then let go (or E / Q) to throw; it explodes 2.5 s later |
-| Bat | hold the click and swing the mouse through a Ben |
-| Barrel | explodes when shot or hit hard, and sets off barrels near it |
-| Tab | spawn menu (pick any item) |
-| F / G / B | spawn toy / grenade / Ben |
-| T | slow-mo |
-| C | clear everything |
-| N | day / night |
-| R | reset |
-| Esc | pause menu (resume, spawn, slow-mo, day / night, clear, reset, quit) |
+| R | restart the level (reset the map in the sandbox) |
+| Esc | pause menu |
 
-### VR controls
-Grip or trigger grabs and throws. Guns: hold with grip, shoot with trigger.
-Bats: hold with grip and swing. You can also punch Bens.
-Grenades arm when you let go of them, then explode and set off any grenades near them.
-X picks an item (shown on your left wrist), A spawns it, B/Y resets.
-Clicking the right stick toggles slow-mo. The left stick moves and the right stick snap-turns.
+Sandbox only:
+
+| Input | Action |
+|---|---|
+| Tab | spawn menu |
+| F / G / B | spawn toy / grenade / Ben |
+| C | clear everything |
+| T | slow-mo (once unlocked) |
+| N | day / night (once unlocked) |
 
 ### Phone (Android) controls
-Drag on the left side to walk with the joystick, and drag anywhere else to look.
-Aim the **+** at something and hold **GRAB RIGHT** or **GRAB LEFT**. To use a gun,
-tap GRAB again to shoot. THROW throws what you're holding. SPAWN opens the item
-menu, SLOW toggles slow-mo, CLEAR removes everything, RESET puts everything back
-and MENU (or the Android back gesture) pauses.
-Build it with the **Phone** export preset (no Gradle needed) and install it with `adb install -r`.
+- Drag on the left side to walk with the joystick, and drag anywhere else to look.
+- Aim the **+** at something and hold **GRAB RIGHT** or **GRAB LEFT**.
+- With a gun, tap GRAB again to shoot.
+- **THROW** throws what you're holding.
+- In the sandbox, **SPAWN**, **SLOW** and **CLEAR** are also on screen.
+- **RESET** restarts, and **MENU** (or the Android back gesture) pauses.
 
-## Building for Quest
-1. In Godot open **Editor > Editor Settings > Export > Android** and set the Java SDK
-   (OpenJDK 17) and Android SDK paths. The menu item **Project > Setup Android Build...**
-   can also download both for you.
-2. **Project > Install Android Build Template...**
-3. **Project > Export > Quest** and export the APK. The OpenXR vendors plugin
-   (`addons/godotopenxrvendors`) is already included.
-4. Install it with `adb install -r benbox.apk`. The Quest needs Developer Mode on.
+Build it with the **Phone** export preset (no Gradle needed), then install it:
 
-## Files
-- `vr_sandbox/main.gd`: world, spawn registry (`spawn_item`), guns, bat, explosions, sandbox tools, PC simulator, test runs
-- `vr_sandbox/hand.gd`: hand model, finger animation, grabbing/throwing, movement, VR buttons
-- `vr_sandbox/target.gd`: shootable model targets
-- `vr_sandbox/ben_npc.gd`: living Bens (idle, wander, flee, knocked, dead) with health and impact damage
-- `vr_sandbox/barrel.gd`: explosive barrels
-- `vr_sandbox/impact.gd`: turns physics contacts into hit speeds
-- `vr_sandbox/menu.gd`: Esc pause menu and Tab spawn menu (mouse, keyboard and touch)
-- `vr_sandbox/touch_ui.gd`: on-screen phone controls
-- `vr_sandbox/grenade.gd`: grenade fuse, blinking and beeping (the explosion is in main.gd)
-- `vr_sandbox/models/`: the Ben model (a third-party fan model downloaded separately)
+```bash
+adb install -r benbox-phone.apk
+```
+
+## Files (`vr_sandbox/`)
+- `main.gd`: game modes (title, sandbox, level), player, spawning (`spawn_item`), guns, explosions, effects, sound
+- `game.gd`: autoload `Game`, which holds the save file, settings, stars and unlocks
+- `ui.gd`: title, level select, maps, settings, pause, spawn and results screens; the HUD
+- `levels.gd`: the 10 levels; `challenge.gd`: the base class they share
+- `maps.gd`: builds the four maps and the sandbox layouts
+- `ben.gd`: the Ben NPC (moods, health, fire, hits); `models/`: the Ben model
+- `hand.gd`: hands, grabbing, throwing, held guns and bats, VR buttons
+- `touch_ui.gd`: on-screen phone controls
+- Items: `barrel.gd`, `grenade.gd`, `trampoline.gd`, `fan.gd`, `vase.gd`
+- Other: `impact.gd` (turns physics contacts into hit speeds), `sfx.gd` (generated sounds and music), `tests.gd` (scripted test runs)
 
 ## Test runs
-Each run plays a scripted sequence in the PC simulator, prints results and saves screenshots:
+Each run plays a scripted sequence, prints `TEST` lines and saves screenshots next to the output path.
+`--fresh-save` keeps the run away from your real save file.
 
+Menus and all four maps:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --screens-test --fresh-save
 ```
-godot4.8 --path vr_sandbox -- --shot /tmp/out.png                 # pick up a gun, shoot a Ben
-godot4.8 --path vr_sandbox -- --shot /tmp/out.png --grenade-test  # throw a grenade
-godot4.8 --path vr_sandbox -- --shot /tmp/out.png --touch         # phone controls
-godot4.8 --path vr_sandbox -- --shot /tmp/out.png --npc-test      # Bens walk, flee, die (gun, bat), barrel chain
-godot4.8 --path vr_sandbox -- --shot /tmp/out.png --menu-test     # pause + spawn menus, slow-mo, night
+
+Load each level, win it, and check stars and unlocks:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --levels-test --fresh-save
 ```
+
+Actually play several levels, and test the trampoline and fan:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --autoplay-test --fresh-save
+```
+
+Bens walk, flee, and die from the gun and bat; barrels chain-explode:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --npc-test --fresh-save --unlock-all
+```
+
+Throw a grenade:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --grenade-test --fresh-save --unlock-all
+```
+
+Phone controls:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --touch --fresh-save
+```
+
+Other launch flags:
+- `--level <id>` starts a level directly.
+- `--sandbox [map]` starts the sandbox.
+- `--unlock-all` opens everything.
+
+## Future
+- **Meta Quest (VR) release.** The VR code is still in the project: hands, grabbing, punches, a wrist item picker and snap/smooth turning. Right now a headset starts straight in the sandbox with everything unlocked. Before a release it needs VR menus, VR versions of the levels, and testing on a real headset. The `Quest` export preset and `install_to_quest.ps1` are kept for that.
+- **itch.io page.** Not now.
