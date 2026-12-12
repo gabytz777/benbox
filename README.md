@@ -1,6 +1,6 @@
 # benbox
 
-A physics playground full of **Bens**, made with **Godot 4.8**, for **PC and Android phones**.
+A physics playground full of **Bens**, made with **Godot 4.8**, for **Windows, Linux and Android phones**.
 Grab, throw, shoot, bat and blow things up across 10 challenge levels and 4 sandbox maps.
 Earn stars to unlock new items, maps and tools.
 
@@ -49,6 +49,12 @@ Earn stars to unlock new items, maps and tools.
 - **Title screen, level select, settings** (volumes, mouse sensitivity, fullscreen, controls help) and a **save file** that keeps stars, best times and settings.
 - Music and sound effects are generated in code, so there are no audio files.
 - Particles and screen shake.
+
+## Download
+Get the latest build from [Releases](https://github.com/gabytz777/benbox/releases):
+- **Windows:** `benbox-windows.zip`. Unzip it and run `benbox.exe`.
+- **Linux:** `benbox-linux.tar.gz`. Extract it and run `./benbox.x86_64`.
+- **Android:** `benbox-phone.apk`.
 
 ## Play it / work on it
 1. Download **Godot 4.8 (standard, not .NET)** from https://godotengine.org/download
