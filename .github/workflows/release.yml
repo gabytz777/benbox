@@ -1,0 +1,98 @@
+# Builds benbox for Windows, Linux and Android and attaches the files to the
+# GitHub release for the tag. Run it by pushing a tag like v0.2.3, or by hand
+# from the Actions tab.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and release (e.g. v0.2.2)"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  GODOT_VERSION: "4.8"
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Install Godot and export templates
+        run: |
+          base=https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable
+          curl -sSLo godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip
+          sudo mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          curl -sSLo templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          mkdir -p "$dest"
+          unzip -q -j templates.tpz templates/version.txt templates/windows_release_x86_64.exe \
+            templates/linux_release.x86_64 templates/android_debug.apk -d "$dest"
+          rm godot.zip templates.tpz
+          godot --version
+
+      - name: Set up Android signing and SDK
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0" "platforms;android-36" "platform-tools" > /dev/null
+          keytool -genkeypair -keystore "$RUNNER_TEMP/debug.keystore" -alias androiddebugkey \
+            -storepass android -keypass android -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname "CN=Android Debug,O=Android,C=US" -noprompt
+          mkdir -p ~/.config/godot
+          cat > ~/.config/godot/editor_settings-${GODOT_VERSION}.tres <<SETTINGS
+          [gd_resource type="EditorSettings" format=3]
+
+          [resource]
+          export/android/android_sdk_path = "$ANDROID_HOME"
+          export/android/java_sdk_path = "$JAVA_HOME_17_X64"
+          export/android/debug_keystore = "$RUNNER_TEMP/debug.keystore"
+          export/android/debug_keystore_user = "androiddebugkey"
+          export/android/debug_keystore_pass = "android"
+          SETTINGS
+          sed -i 's/^ *//' ~/.config/godot/editor_settings-${GODOT_VERSION}.tres
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PATH=$RUNNER_TEMP/debug.keystore" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_USER=androiddebugkey" >> "$GITHUB_ENV"
+          echo "GODOT_ANDROID_KEYSTORE_DEBUG_PASSWORD=android" >> "$GITHUB_ENV"
+
+      - name: Import project
+        working-directory: vr_sandbox
+        run: godot --headless --path . --import || true
+
+      - name: Export builds
+        working-directory: vr_sandbox
+        run: |
+          mkdir -p ../build/pc ../build/linux
+          godot --headless --path . --export-release "Windows" ../build/pc/benbox.exe
+          godot --headless --path . --export-release "Linux" ../build/linux/benbox.x86_64
+          godot --headless --path . --export-debug "Phone" ../build/benbox-phone.apk
+          ls -la ../build ../build/pc ../build/linux
+          test -s ../build/pc/benbox.exe
+          test -s ../build/linux/benbox.x86_64
+          test -s ../build/benbox-phone.apk
+
+      - name: Package
+        working-directory: build
+        run: |
+          (cd pc && zip -q ../benbox-windows.zip benbox.exe libgodotopenxrvendors.dll)
+          tar -czf benbox-linux.tar.gz -C linux benbox.x86_64 libgodotopenxrvendors.so
+          ls -la *.zip *.tar.gz *.apk
+
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" > /dev/null 2>&1; then
+            gh release create "$TAG" --title "benbox $TAG" --generate-notes --verify-tag
+          fi
+          gh release upload "$TAG" build/benbox-windows.zip build/benbox-linux.tar.gz build/benbox-phone.apk --clobber
+          gh release edit "$TAG" --draft=false --latest
