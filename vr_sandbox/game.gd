@@ -8,16 +8,16 @@ var save_path := "user://save.cfg"
 ## map list, and "slowmo" / "night" turn on those sandbox tools.
 const UNLOCKS := [
 	{"key": "Grenade", "stars": 2, "kind": "item"},
-	{"key": "Bat", "stars": 4, "kind": "item"},
-	{"key": "Barrel", "stars": 6, "kind": "item"},
-	{"key": "slowmo", "stars": 8, "kind": "tool", "label": "Slow-mo"},
-	{"key": "rooftop", "stars": 9, "kind": "map", "label": "Rooftop map"},
-	{"key": "Big Ben", "stars": 12, "kind": "item"},
-	{"key": "night", "stars": 14, "kind": "tool", "label": "Night mode"},
-	{"key": "warehouse", "stars": 15, "kind": "map", "label": "Warehouse map"},
-	{"key": "Trampoline", "stars": 17, "kind": "item"},
-	{"key": "Fan", "stars": 19, "kind": "item"},
-	{"key": "playground", "stars": 21, "kind": "map", "label": "Playground map"},
+	{"key": "Bat", "stars": 3, "kind": "item"},
+	{"key": "Barrel", "stars": 5, "kind": "item"},
+	{"key": "slowmo", "stars": 6, "kind": "tool", "label": "Slow-mo"},
+	{"key": "rooftop", "stars": 7, "kind": "map", "label": "Rooftop map"},
+	{"key": "Big Ben", "stars": 10, "kind": "item"},
+	{"key": "night", "stars": 11, "kind": "tool", "label": "Night mode"},
+	{"key": "warehouse", "stars": 12, "kind": "map", "label": "Warehouse map"},
+	{"key": "Trampoline", "stars": 14, "kind": "item"},
+	{"key": "Fan", "stars": 15, "kind": "item"},
+	{"key": "playground", "stars": 17, "kind": "map", "label": "Playground map"},
 ]
 
 var stars := {}          # level id -> best stars (0..3)
@@ -55,10 +55,11 @@ func _make_buses() -> void:
 			AudioServer.set_bus_send(i, "Master")
 
 
+## Stars from the current levels only (old saves may hold removed levels).
 func total_stars() -> int:
 	var n := 0
-	for v in stars.values():
-		n += int(v)
+	for l in Levels.LIST:
+		n += level_stars(l.id)
 	return n
 
 

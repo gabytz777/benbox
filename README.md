@@ -5,7 +5,7 @@ Grab, throw, shoot, bat and blow things up across 10 challenge levels and 4 sand
 Earn stars to unlock new items, maps and tools.
 
 ## What's in it
-- **10 challenge levels**, each scoring 1–3 stars:
+- **8 challenge levels**, each scoring 1–3 stars:
   - First Steps
   - Rooftop Rumble
   - One Shot
@@ -14,8 +14,6 @@ Earn stars to unlock new items, maps and tools.
   - Bank Shot
   - Strike!
   - Pest Control
-  - Bounce House
-  - Big Ben (a boss)
 - **4 maps** for the sandbox: Room, Rooftop, Warehouse and Playground.
 - **Talking Ben NPCs** (a third-party fan model in `models/`). They wander, flee from gunshots, chase you in some levels, get knocked over or dizzy, catch fire, and can be knocked out.
 - **Items**:
@@ -35,16 +33,16 @@ Earn stars to unlock new items, maps and tools.
   | Stars | Unlock |
   |---|---|
   | 2 | Grenade |
-  | 4 | Bat |
-  | 6 | Barrel |
-  | 8 | Slow-mo |
-  | 9 | Rooftop |
-  | 12 | Big Ben |
-  | 14 | Night |
-  | 15 | Warehouse |
-  | 17 | Trampoline |
-  | 19 | Fan |
-  | 21 | Playground |
+  | 3 | Bat |
+  | 5 | Barrel |
+  | 6 | Slow-mo |
+  | 7 | Rooftop |
+  | 10 | Big Ben |
+  | 11 | Night |
+  | 12 | Warehouse |
+  | 14 | Trampoline |
+  | 15 | Fan |
+  | 17 | Playground |
 
 - **Title screen, level select, settings** (volumes, mouse sensitivity, fullscreen, controls help) and a **save file** that keeps stars, best times and settings.
 - Music and sound effects are generated in code, so there are no audio files.
@@ -109,7 +107,7 @@ adb install -r benbox-phone.apk
 - `main.gd`: game modes (title, sandbox, level), player, spawning (`spawn_item`), guns, explosions, effects, sound
 - `game.gd`: autoload `Game`, which holds the save file, settings, stars and unlocks
 - `ui.gd`: title, level select, maps, settings, pause, spawn and results screens; the HUD
-- `levels.gd`: the 10 levels; `challenge.gd`: the base class they share
+- `levels.gd`: the 8 levels; `challenge.gd`: the base class they share
 - `maps.gd`: builds the four maps and the sandbox layouts
 - `ben.gd`: the Ben NPC (moods, health, fire, hits); `models/`: the Ben model
 - `hand.gd`: hands, grabbing, throwing, held guns and bats, VR buttons

@@ -3,7 +3,7 @@
 ## Done ✅
 - **Game structure:** title screen, level select, map select, settings, pause, results.
 - **Save file** (`user://save.cfg`) holds stars, best times and settings.
-- **10 challenge levels** with 1–3 stars each (30 in total) and best times.
+- **8 challenge levels** with 1–3 stars each (24 in total) and best times.
 - **Unlocks by stars:**
   - items: Grenade, Bat, Barrel, Big Ben, Trampoline, Fan
   - maps: Rooftop, Warehouse, Playground

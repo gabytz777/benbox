@@ -244,31 +244,6 @@ func autoplay_test() -> void:
 	print("TEST batting cage: bat in hand=%s bens=%d chasing=%d" % [main.hands[1].held != null and main.hands[1].held.is_in_group("bat"), c.bens.size(), chasing])
 	await shot("batting")
 
-	# Bounce House: balls in the basket count.
-	main.start_level("bounce_house")
-	await seconds(1.0)
-	c = main.challenge
-	var n := 0
-	for b in get_tree().get_nodes_in_group("bh_ball"):
-		if n < 5:
-			b.global_position = Vector3(-0.4 + n * 0.2, 5.0, -6.0)
-			b.linear_velocity = Vector3.ZERO
-		n += 1
-	await seconds(2.5)
-	print("TEST bounce house: in basket=%d finished=%s" % [c.in_basket(), c.finished])
-	await seconds(1.8)
-
-	# Big Ben: it chases, and it goes down.
-	main.start_level("big_ben")
-	await seconds(4.0)
-	c = main.challenge
-	print("TEST big ben mode after 4 s: ", Ben.Mode.keys()[c.boss.mode], " hp=", c.boss.hp)
-	await shot("big_ben")
-	c.boss.take_damage(600, "test")
-	await seconds(0.5)
-	print("TEST big ben: finished=", c.finished)
-	await seconds(1.8)
-
 	# Trampoline launches things; the fan pushes them.
 	main.start_sandbox("playground")
 	await seconds(0.5)

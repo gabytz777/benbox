@@ -11,8 +11,6 @@ const LIST := [
 	{"id": "bank_shot", "title": "Bank Shot", "map": "room"},
 	{"id": "strike", "title": "Strike!", "map": "room"},
 	{"id": "pest_control", "title": "Pest Control", "map": "playground"},
-	{"id": "bounce_house", "title": "Bounce House", "map": "playground"},
-	{"id": "big_ben", "title": "Big Ben", "map": "rooftop"},
 ]
 
 
@@ -26,8 +24,6 @@ static func create(id: String) -> Challenge:
 		"bank_shot": return BankShot.new()
 		"strike": return Strike.new()
 		"pest_control": return PestControl.new()
-		"bounce_house": return BounceHouse.new()
-		"big_ben": return BigBen.new()
 	return null
 
 
@@ -471,101 +467,3 @@ class PestControl extends Challenge:
 	func check() -> void:
 		if count_dead(bens) >= bens.size():
 			win()
-
-
-# ================================================================ 9
-class BounceHouse extends Challenge:
-	var area: Area3D
-
-	func _init() -> void:
-		id = "bounce_house"
-		title = "Bounce House"
-		goal = "Get 5 balls into the basket on top of the tower."
-		map = "playground"
-		time_limit = 180.0
-		star_times = [45, 90]
-
-	func build() -> void:
-		var w: Node3D = main.world
-		var top := 4.0
-		Maps.box(w, Vector3(1.2, top, 1.2), Vector3(0, top * 0.5, -6), Color(0.3, 0.5, 0.85))
-		var c := Color(0.95, 0.75, 0.2)
-		Maps.box(w, Vector3(1.8, 0.08, 1.8), Vector3(0, top + 0.04, -6), c)
-		for spec in [[Vector3(1.8, 0.6, 0.08), Vector3(0, top + 0.3, -6.86)], [Vector3(1.8, 0.6, 0.08), Vector3(0, top + 0.3, -5.14)],
-				[Vector3(0.08, 0.6, 1.8), Vector3(-0.86, top + 0.3, -6)], [Vector3(0.08, 0.6, 1.8), Vector3(0.86, top + 0.3, -6)]]:
-			Maps.box(w, spec[0], spec[1], c)
-		area = Area3D.new()
-		area.collision_layer = 0
-		area.collision_mask = 1
-		var cs := CollisionShape3D.new()
-		var shape := BoxShape3D.new()
-		shape.size = Vector3(1.6, 0.6, 1.6)
-		cs.shape = shape
-		area.add_child(cs)
-		area.position = Vector3(0, top + 0.38, -6)
-		w.add_child(area)
-		main.spawn_item("Trampoline", Vector3(-1.3, 0, -3.6), true)
-		main.spawn_item("Trampoline", Vector3(1.3, 0, -3.6), true)
-		var pp: Vector3 = main.player_position()
-		for i in 7:
-			var ball: RigidBody3D = main.spawn_toy("ball", Vector3(0.12, 0, 0), pp + Vector3(-1.2 + i * 0.4, 0.15, -1.2), main.random_color(), 200.0)
-			ball.add_to_group("bh_ball")
-			ball.physics_material_override.bounce = 0.7
-
-	func in_basket() -> int:
-		var n := 0
-		for b in area.get_overlapping_bodies():
-			if b.is_in_group("bh_ball"):
-				n += 1
-		return n
-
-	func status() -> String:
-		return "Balls in the basket: %d / 5" % in_basket()
-
-	func check() -> void:
-		if in_basket() >= 5:
-			win()
-
-
-# ================================================================ 10
-class BigBen extends Challenge:
-	var boss: Ben
-
-	func _init() -> void:
-		id = "big_ben"
-		title = "Big Ben"
-		goal = "A giant Ben is on the roof. Bring it down!"
-		map = "rooftop"
-		time_limit = 180.0
-		star_times = [45, 90]
-
-	func build() -> void:
-		var y := Maps.ROOF_Y
-		boss = main.spawn_ben(Vector3(0, y, -3.5), 2.4, Color("8e5bd6"))
-		boss.max_hp = 500.0
-		boss.hp = 500.0
-		face_player(boss)
-		main.spawn_gun(Vector3(-0.5, y + 0.1, 3.2), Color("ff7b00"))
-		main.spawn_gun(Vector3(0.5, y + 0.1, 3.2), Color("3a86ff"))
-		for i in 6:
-			main.spawn_grenade(Vector3(-0.4 + i * 0.12, y + 0.05, 3.6))
-		for p in [Vector3(-3.5, y, -1), Vector3(3.5, y, -1.5), Vector3(-2, y, -4.5)]:
-			main.spawn_item("Barrel", p, true)
-		main.spawn_item("Bat", Vector3(1.4, y + 0.1, 3.2), true)
-
-	func status() -> String:
-		if not is_instance_valid(boss):
-			return ""
-		return "Big Ben HP: %d / 500" % ceili(maxf(boss.hp, 0.0))
-
-	func check() -> void:
-		if not is_instance_valid(boss) or not boss.is_alive() or boss.global_position.y < main.map_info.kill_y:
-			win()
-			return
-		if elapsed > 2.0 and (boss.mode == Ben.Mode.IDLE or boss.mode == Ben.Mode.WANDER):
-			boss.chase()
-		# Getting too close gets you shoved.
-		var d: Vector3 = main.player_position() - boss.global_position
-		d.y = 0.0
-		if boss.is_standing() and d.length() < 1.3:
-			main.shove_player(d.normalized() * 2.0)
