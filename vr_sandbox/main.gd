@@ -32,6 +32,7 @@ var level_id := ""
 var challenge: Challenge
 var ui: GameUI
 var sfx: Sfx
+var juice: Juice
 
 var env: Environment
 var sun: DirectionalLight3D
@@ -68,6 +69,9 @@ func _ready() -> void:
 		xr_interface.session_begun.connect(_on_session_begun)
 	sfx = Sfx.new()
 	add_child(sfx)
+	juice = Juice.new()
+	add_child(juice)
+	juice.setup(self)
 	_build_environment()
 	_build_player()
 	world = Node3D.new()
@@ -169,8 +173,9 @@ func _setup_desktop() -> void:
 func _load_map(name: String) -> void:
 	for h in hands:
 		h.release(false)
-	Engine.time_scale = 1.0
 	slowmo = false
+	juice.reset()
+	apply_time_scale()
 	if night:
 		_set_day(true)
 	if challenge:
@@ -931,7 +936,7 @@ func play_sfx(kind: String, p: Vector3, db := 0.0, pitch := 1.0, unit_size := 1.
 	player.volume_db = db
 	player.unit_size = unit_size
 	player.bus = "SFX"
-	player.pitch_scale = maxf(randf_range(0.92, 1.08) * pitch * Engine.time_scale, 0.05)
+	player.pitch_scale = maxf(randf_range(0.92, 1.08) * pitch * sound_time_scale(), 0.05)
 	add_child(player)
 	player.global_position = p
 	player.play()
@@ -970,8 +975,18 @@ func toggle_slowmo() -> void:
 	if mode != "sandbox" or not Game.is_unlocked("slowmo"):
 		return
 	slowmo = not slowmo
-	Engine.time_scale = SLOWMO_SCALE if slowmo else 1.0
+	apply_time_scale()
 	toast("Slow-mo " + ("on" if slowmo else "off"))
+
+
+## Game speed: sandbox slow-mo times the hit effects' freeze and slow moments.
+func apply_time_scale() -> void:
+	Engine.time_scale = sound_time_scale() * juice.stop_scale
+
+
+## Game speed without hit freezes (a freeze would drop sounds to a growl).
+func sound_time_scale() -> float:
+	return (SLOWMO_SCALE if slowmo else 1.0) * juice.slow_scale
 
 
 func toggle_night() -> void:

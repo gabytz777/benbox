@@ -22,6 +22,8 @@ func run(m: Node, out: String, args: Array) -> void:
 		await autoplay_test()
 	elif args.has("--vase-test"):
 		await vase_test()
+	elif args.has("--ragdoll-test"):
+		await ragdoll_test()
 	elif args.has("--npc-test"):
 		await npc_test()
 	elif args.has("--grenade-test"):
@@ -447,7 +449,7 @@ func vase_test() -> void:
 	await physics(30)
 	print("TEST vase after holding 0.5 s: intact=", is_instance_valid(vase))
 	var path := [Vector3(5, 0, 3.6), Vector3(5, 0, 0.6), Vector3(-5, 0, 0.6), Vector3(-5, 0, -2.5),
-			Vector3(5, 0, -2.5), Vector3(5, 0, -6.0), Vector3(0.6, 0, -6.4)]
+			Vector3(5, 0, -2.5), Vector3(5, 0, -6.0), Vector3(0.3, 0, -6.0)]
 	for wp in path:
 		for i in 400:
 			if not is_instance_valid(vase):
@@ -465,7 +467,101 @@ func vase_test() -> void:
 		if not is_instance_valid(vase):
 			break
 	if is_instance_valid(vase):
+		# Stop, look down at the circle, let go.
+		for i in 30:
+			look_at(c.zone)
+			await get_tree().physics_frame
 		main.hands[1].desktop_grip = 0.0
 		await seconds(2.5)
+		if is_instance_valid(vase):
+			print("TEST vase came to rest at %s (circle at %s)" % [vase.global_position, c.zone])
 	print("TEST vase level finished=%s screen=%s stars=%d time=%.1f" % [c.finished, main.ui.screen, Game.level_stars("handle_with_care"), c.elapsed])
 	await shot("vase")
+
+
+## Bens go floppy when hit, get back up, and a grenade in a crowd gives a
+## multi-KO with slow-mo. Saves screenshots along the way.
+func ragdoll_test() -> void:
+	main.start_sandbox("playground")
+	await seconds(1.0)
+	main.clear_all()
+	await physics(5)
+	main.origin.global_position = Vector3(0, 0, 4)
+	main.camera.position = Vector3(0, 1.6, 0)
+	main.yaw = 0.0
+	main.pitch = -0.25
+	# 1. A thrown crate knocks a Ben over: limbs come loose, then he gets up.
+	var ben: Ben = main.spawn_ben(Vector3(0, 0.02, 1.0), 1.2)
+	await seconds(1.0)
+	var crate: RigidBody3D = main.spawn_item("Crate", Vector3(-2.0, 1.0, 1.0), true)
+	crate.linear_velocity = Vector3(7.5, 1.0, 0)
+	var shot_taken := false
+	var max_parts := 0
+	for i in 120:
+		await get_tree().physics_frame
+		max_parts = maxi(max_parts, get_tree().get_nodes_in_group("ragdoll_part").size())
+		if not shot_taken and ben._limp and i > 30:
+			shot_taken = true
+			await shot("ragdoll_hit")
+	print("TEST crate hit: mode=%s limp=%s limbs=%d hp=%d" % [Ben.Mode.keys()[ben.mode], ben._limp, max_parts, ben.hp])
+	var got_up := false
+	for i in 8:
+		await seconds(1.0)
+		if ben.is_standing():
+			got_up = true
+			break
+	print("TEST got back up: %s limbs left=%d upright=%.2f" % [got_up, get_tree().get_nodes_in_group("ragdoll_part").size(), ben.global_basis.y.y])
+	await shot("ragdoll_upright")
+
+	# 2. Grab a floppy Ben by the arm and drag him.
+	main.clear_all()
+	await physics(5)
+	ben = main.spawn_ben(Vector3(0, 0.02, 2.4), 1.2)
+	ben.rotation.y = PI / 2
+	await seconds(0.5)
+	ben.knock()
+	await physics(60)
+	var arm: Node3D = null
+	for p in get_tree().get_nodes_in_group("ragdoll_part"):
+		if p.part_name == "arm_r" and p.ben == ben:
+			arm = p
+	var aim: Node3D = arm.get_child(0)   # the arm's collision capsule
+	for i in 20:
+		look_at(aim.global_position)
+		await get_tree().physics_frame
+	main.hands[1].desktop_grip = 1.0
+	await physics(8)
+	print("TEST grab an arm: ", main.hands[1].held == arm, " ben held=", ben._is_held())
+	var start := ben.global_position
+	for i in 60:
+		main.yaw -= 0.02
+		await get_tree().physics_frame
+	print("TEST dragged ben by the arm %.1f m" % start.distance_to(ben.global_position))
+	await let_go()
+	await physics(20)
+	main.origin.global_position = Vector3(0, 0, 5.5)
+	look_at(ben.global_position)
+	await physics(2)
+	await shot("ragdoll_drag")
+
+	# 3. Grenade in a crowd: multi-KO, slow-mo, popups.
+	main.clear_all()
+	await physics(5)
+	var crowd := []
+	for k in 4:
+		var b: Ben = main.spawn_ben(Vector3(-0.9 + k * 0.6, 0.02, 0.0), 1.2)
+		b.stay_put = true
+		b.hp = 40
+		crowd.append(b)
+	await seconds(0.8)
+	main.origin.global_position = Vector3(0, 0, 6)
+	look_at(Vector3(0, 0.5, 0))
+	main.explode(Vector3(0, 0.3, 0.3), 0.55)
+	await physics(12)
+	print("TEST grenade crowd: KO=%d slow_scale=%.2f time_scale=%.2f" % [crowd.filter(func(b): return not b.is_alive()).size(),
+			main.juice.slow_scale, Engine.time_scale])
+	await physics(10)
+	await shot("multi_ko")
+	await seconds(2.5)
+	print("TEST after slow-mo: time_scale=%.2f" % Engine.time_scale)
+	await shot("ko_pile")

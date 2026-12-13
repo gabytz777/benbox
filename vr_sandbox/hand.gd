@@ -348,6 +348,10 @@ func release(throw: bool) -> void:
 			b.linear_velocity *= 2.2 if desktop_mode else 1.15
 			if b is Grenade:
 				b.arm()  # letting go of a grenade pulls the pin
+		# Fragile things (the vase) are let go gently, never flung.
+		var gentle: float = b.get_meta("max_release_speed", INF)
+		if b.linear_velocity.length() > gentle:
+			b.linear_velocity = b.linear_velocity.normalized() * gentle
 		# Let it clear the palm before the palm can collide with it again.
 		var wb: WeakRef = weakref(b)   # b may be freed before the timer fires (map change)
 		get_tree().create_timer(0.3).timeout.connect(func():

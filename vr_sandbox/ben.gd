@@ -41,6 +41,16 @@ var _hit_cooldown := {}
 var _last_voice := -1000
 var _was_held := false
 var _flash: Tween
+## Ragdoll: the model in pieces (part name -> MeshInstance3D), their resting
+## transforms inside pivot, and the limb bodies while Ben is floppy.
+var _pieces := {}
+var _piece_xf := {}
+var _parts: Array = []
+var _limp := false
+var _stand_shapes: Array[CollisionShape3D] = []
+var _torso_shape: CollisionShape3D
+var _full_mass := 25.0
+var _last_hit_pos := Vector3.ZERO
 
 
 func setup(main_node: Node, h: float, _color := Color(0, 0, 0, 0)) -> void:
@@ -78,6 +88,7 @@ func setup(main_node: Node, h: float, _color := Color(0, 0, 0, 0)) -> void:
 	body.shape = cap
 	body.position.y = 0.54 * k
 	add_child(body)
+	_stand_shapes.append(body)
 	# Flat base so it stands up until it's knocked over.
 	var bs := CollisionShape3D.new()
 	var base := CylinderShape3D.new()
@@ -86,6 +97,16 @@ func setup(main_node: Node, h: float, _color := Color(0, 0, 0, 0)) -> void:
 	bs.shape = base
 	bs.position.y = 0.02 * k
 	add_child(bs)
+	_stand_shapes.append(bs)
+	# Used instead of the two above while Ben is a floppy ragdoll.
+	_torso_shape = CollisionShape3D.new()
+	var tb := BoxShape3D.new()
+	tb.size = Ragdoll.TORSO_BOX[0] * 1.2 * k
+	_torso_shape.shape = tb
+	_torso_shape.position = Ragdoll.TORSO_BOX[1] * 1.2 * k
+	_torso_shape.disabled = true
+	add_child(_torso_shape)
+	_full_mass = mass
 
 	label = Label3D.new()
 	label.top_level = true
@@ -120,18 +141,23 @@ func _build_model() -> void:
 		_tex = load("res://models/ben.png")
 	var aabb := _mesh.get_aabb()
 	var s := 1.2 / aabb.size.y
-	var mi := MeshInstance3D.new()
-	mi.mesh = _mesh
-	mi.scale = Vector3.ONE * s
-	mi.position = Vector3(-(aabb.position.x + aabb.size.x * 0.5), -aabb.position.y,
-			-(aabb.position.z + aabb.size.z * 0.5)) * s
 	body_mat = StandardMaterial3D.new()
 	body_mat.albedo_texture = _tex
 	body_mat.albedo_color = base_color
 	body_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	body_mat.roughness = 0.9
-	mi.material_override = body_mat
-	pivot.add_child(mi)
+	var xf := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * s), Vector3(-(aabb.position.x + aabb.size.x * 0.5),
+			-aabb.position.y, -(aabb.position.z + aabb.size.z * 0.5)) * s)
+	# One piece per body part, so the limbs can come loose when Ben goes floppy.
+	var pieces := Ragdoll.pieces(_mesh)
+	for part in pieces:
+		var mi := MeshInstance3D.new()
+		mi.mesh = pieces[part]
+		mi.transform = xf
+		mi.material_override = body_mat
+		pivot.add_child(mi)
+		_pieces[part] = mi
+		_piece_xf[part] = xf
 
 	# Dizzy stars (hidden until bonked).
 	_dizzy_stars = Node3D.new()
@@ -170,7 +196,120 @@ func is_standing() -> bool:
 
 
 func _is_held() -> bool:
-	return main.is_held(self)
+	if main.is_held(self):
+		return true
+	for p in _parts:
+		if is_instance_valid(p) and main.is_held(p):
+			return true
+	return false
+
+
+# ---------------------------------------------------------------- ragdoll
+
+## Go floppy: the head, arms and legs become their own bodies on joints.
+func _go_limp() -> void:
+	if _limp or not is_inside_tree():
+		return
+	_limp = true
+	pivot.rotation = Vector3.ZERO
+	var k := height / 1.2
+	var parent := get_parent()
+	for sh in _stand_shapes:
+		sh.disabled = true
+	_torso_shape.disabled = false
+	mass = _full_mass * Ragdoll.TORSO_MASS
+	center_of_mass = Ragdoll.TORSO_BOX[1] * 1.2 * k
+	var bodies: Array = [self]
+	for part_name in Ragdoll.PARTS:
+		if not _pieces.has(part_name):
+			continue
+		var d: Dictionary = Ragdoll.PARTS[part_name]
+		var pivot_local: Vector3 = d.pivot * 1.2 * k
+		var at := global_transform * pivot_local
+		var part := Ragdoll.Part.new()
+		part.ben = self
+		part.part_name = part_name
+		part.mass = maxf(_full_mass * d.mass, 0.2)
+		parent.add_child(part)
+		part.global_transform = Transform3D(global_basis, at)
+		part.linear_velocity = linear_velocity
+		part.angular_velocity = angular_velocity
+		var cs := CollisionShape3D.new()
+		var hang: Vector3
+		if d.has("box"):
+			var bx := BoxShape3D.new()
+			bx.size = d.box[0] * 1.2 * k
+			cs.shape = bx
+			cs.position = (d.box[1] - d.pivot) * 1.2 * k
+			hang = d.axis
+		else:
+			var e: Vector3 = (d.end - d.pivot) * 1.2 * k
+			var cap := CapsuleShape3D.new()
+			cap.radius = d.radius * 1.2 * k
+			cap.height = e.length() + cap.radius * 2.0
+			cs.shape = cap
+			cs.position = e * 0.5
+			cs.basis = Basis(Quaternion(Vector3.UP, e.normalized()))
+			hang = e
+		part.add_child(cs)
+		_pieces[part_name].reparent(part)
+		var j := ConeTwistJoint3D.new()
+		parent.add_child(j)
+		j.global_transform = Transform3D(global_basis * Ragdoll.basis_along(hang), at)
+		j.set_param(ConeTwistJoint3D.PARAM_SWING_SPAN, deg_to_rad(d.swing))
+		j.set_param(ConeTwistJoint3D.PARAM_TWIST_SPAN, deg_to_rad(d.twist))
+		j.node_a = j.get_path_to(self)
+		j.node_b = j.get_path_to(part)
+		part.joint = j
+		_parts.append(part)
+		bodies.append(part)
+	for a in bodies:
+		for b in bodies:
+			if a != b:
+				a.add_collision_exception_with(b)
+
+
+## Back to one solid body (before standing up).
+func _end_limp() -> void:
+	if not _limp:
+		return
+	_limp = false
+	for part in _parts:
+		if not is_instance_valid(part):
+			continue
+		var mi: MeshInstance3D = _pieces[part.part_name]
+		mi.reparent(pivot, false)
+		mi.transform = _piece_xf[part.part_name]
+		if is_instance_valid(part.joint):
+			part.joint.queue_free()
+		part.queue_free()
+	_parts.clear()
+	for sh in _stand_shapes:
+		sh.disabled = false
+	_torso_shape.disabled = true
+	mass = _full_mass
+	center_of_mass = Vector3(0, 0.35 * height / 1.2, 0)
+
+
+func _exit_tree() -> void:
+	# Limbs live next to Ben (so explosions push them); take them along.
+	for part in _parts:
+		if is_instance_valid(part):
+			for h in main.hands:
+				if h.held == part:
+					h.release(false)
+			if is_instance_valid(part.joint):
+				part.joint.queue_free()
+			part.queue_free()
+	_parts.clear()
+
+
+## A hard hit sends Ben flying (on top of the physics push).
+func _launch(dir: Vector3, dv: float) -> void:
+	if not is_inside_tree():
+		return
+	apply_central_impulse(dir * mass * dv)
+	apply_torque_impulse(Vector3(randf_range(-1, 1), randf_range(-0.3, 0.3), randf_range(-1, 1)) * mass * dv * 0.08)
 
 
 func _idle() -> void:
@@ -210,6 +349,7 @@ func knock() -> void:
 	_stand_locks(false)
 	pivot.rotation = Vector3.ZERO
 	_dizzy_stars.visible = false
+	_go_limp()
 
 
 func _physics_process(delta: float) -> void:
@@ -259,6 +399,7 @@ func _physics_process(delta: float) -> void:
 			if held:
 				timer = 1.5
 			elif timer <= 0.0 and linear_velocity.length() < 1.0:
+				_end_limp()
 				mode = Mode.GETUP
 				timer = 2.5
 				linear_velocity.y += 1.2
@@ -297,7 +438,7 @@ func _steer(v: Vector3, delta: float) -> void:
 
 func _animate_limbs(delta: float, held: bool) -> void:
 	var t := Time.get_ticks_msec() / 1000.0
-	if mode == Mode.DEAD:
+	if mode == Mode.DEAD or _limp:
 		return
 	if _feet.is_empty():
 		# The Ben model has no separate limbs: wiggle the whole body instead.
@@ -410,6 +551,12 @@ func take_damage(amount: float, kind := "impact", quiet := false) -> void:
 		_die(kind)
 		return
 	label.text = "HP %d" % ceili(hp)
+	if not quiet:
+		var at := _last_hit_pos
+		if at == Vector3.ZERO or at.distance_to(global_position) > height * 2.0:
+			at = global_position + global_basis.y * height * 0.6
+		main.juice.on_hit(at, amount, kind)
+	_last_hit_pos = Vector3.ZERO
 	if quiet:
 		body_mat.albedo_color = base_color.darkened(0.45)
 		return
@@ -447,6 +594,8 @@ func _die(kind: String) -> void:
 		x.visible = true
 	label.text = "RIP"
 	label.modulate = Color(0.85, 0.85, 0.9)
+	_go_limp()
+	main.juice.on_ko(self, kind)
 	var side := Vector3(randf_range(-1, 1), 0, randf_range(-1, 1)).normalized()
 	apply_impulse(side * mass * 0.6, Vector3.UP * height * 0.8)
 	main.play_sfx("die", global_position + Vector3.UP * height * 0.8, 0.0, 1.0 / clampf(height / 1.2, 0.6, 2.0))
@@ -458,16 +607,23 @@ func _bonk() -> void:
 		return
 	mode = Mode.DIZZY
 	timer = 1.8
+	main.juice.on_bonk(self)
 	_dizzy_stars.visible = true
 	main.play_sfx("bonk", global_position + Vector3.UP * height, -2.0)
 
 
 ## Hits from thrown things, bats, falls, punches; fire spreads by touch.
 func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
-	if mode == Mode.DEAD or st.get_contact_count() == 0:
+	if st.get_contact_count() > 0:
+		process_hits(st, mass, self)
+
+
+## Turns contacts on Ben (or one of his limbs, part) into damage.
+func process_hits(st: PhysicsDirectBodyState3D, self_mass: float, part: RigidBody3D) -> void:
+	if mode == Mode.DEAD:
 		return
 	var now := Time.get_ticks_msec()
-	for hit in Impact.hits(st, mass):
+	for hit in Impact.hits(st, self_mass):
 		var b: Object = hit.body
 		if b == null:
 			continue
@@ -505,6 +661,13 @@ func _integrate_forces(st: PhysicsDirectBodyState3D) -> void:
 			kind = "fall"
 		if dmg > 1.0:
 			_hit_cooldown[key] = now
+			_last_hit_pos = hit.pos
 			call_deferred("take_damage", dmg, kind)
 			if knocks:
 				call_deferred("knock")
+			if kind in ["bat", "punch"] or (knocks and b is RigidBody3D):
+				# Send Ben flying away from what hit him.
+				var away: Vector3 = part.global_position - (b as Node3D).global_position
+				away.y = 0.0
+				var dir := (away.normalized() + Vector3.UP * 0.6).normalized()
+				call_deferred("_launch", dir, clampf(dmg * 0.06, 1.0, 6.0))

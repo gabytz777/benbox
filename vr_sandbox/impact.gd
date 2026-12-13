@@ -5,7 +5,8 @@ class_name Impact
 
 ## One entry per body touched during this physics step:
 ## {"body": Object, "speed": estimated relative impact speed in m/s,
-##  "point_speed": how fast the two surfaces move against each other}.
+##  "point_speed": how fast the two surfaces move against each other,
+##  "pos": where they touched (global)}.
 ## point_speed is the better measure for things a hand is holding: the hand
 ## keeps setting their velocity, so the impulse says little about the hit.
 static func hits(st: PhysicsDirectBodyState3D, self_mass: float) -> Array:
@@ -19,7 +20,8 @@ static func hits(st: PhysicsDirectBodyState3D, self_mass: float) -> Array:
 			per[id].j += j
 			per[id].ps = maxf(per[id].ps, ps)
 		else:
-			per[id] = {"body": st.get_contact_collider_object(i), "j": j, "ps": ps}
+			per[id] = {"body": st.get_contact_collider_object(i), "j": j, "ps": ps,
+					"pos": st.get_contact_collider_position(i)}
 	var out := []
 	for e in per.values():
 		var b = e.body
@@ -28,5 +30,5 @@ static func hits(st: PhysicsDirectBodyState3D, self_mass: float) -> Array:
 		var m := self_mass
 		if b is RigidBody3D:
 			m = self_mass * b.mass / (self_mass + b.mass)
-		out.append({"body": b, "speed": e.j / (m * 1.15), "point_speed": e.ps})
+		out.append({"body": b, "speed": e.j / (m * 1.15), "point_speed": e.ps, "pos": e.pos})
 	return out

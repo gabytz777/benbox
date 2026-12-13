@@ -48,6 +48,8 @@ Earn stars to unlock new items, maps and tools.
 
 - **Title screen, level select, settings** (volumes, mouse sensitivity, fullscreen, controls help) and a **save file** that keeps stars, best times and settings.
 - Music and sound effects are generated in code, so there are no audio files.
+- **Floppy ragdoll Bens:** knocked over, grabbed or knocked out, Ben goes limp with his head, arms and legs flopping, and he gets back up afterwards.
+- **Hit feedback:** a short freeze on big hits, camera kick, sparks, floating damage numbers, "KO!" popups, KO combos ("DOUBLE KO!") and slow-mo when one blast takes out 3 or more Bens.
 - Particles and screen shake.
 
 ## Download
@@ -111,6 +113,7 @@ adb install -r benbox-phone.apk
 - `hand.gd`: hands, grabbing, throwing, held guns and bats, VR buttons
 - `touch_ui.gd`: on-screen phone controls
 - Items: `barrel.gd`, `grenade.gd`, `trampoline.gd`, `fan.gd`, `vase.gd`
+- `ragdoll.gd`: cuts the Ben model into body parts for the ragdoll; `juice.gd`: hit feedback (freeze, popups, combos, slow-mo)
 - Other: `impact.gd` (turns physics contacts into hit speeds), `sfx.gd` (generated sounds and music), `tests.gd` (scripted test runs)
 
 ## Test runs
@@ -139,6 +142,18 @@ Bens walk, flee, and die from the gun and bat; barrels chain-explode:
 
 ```bash
 godot4.8 --path vr_sandbox -- --shot /tmp/out.png --npc-test --fresh-save --unlock-all
+```
+
+Bens go floppy when hit and get back up; a grenade in a crowd gives KO combos and slow-mo:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --ragdoll-test --fresh-save --unlock-all
+```
+
+Carry the vase through level 5 and set it down:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --vase-test --fresh-save
 ```
 
 Throw a grenade:

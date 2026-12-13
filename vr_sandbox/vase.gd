@@ -8,6 +8,8 @@ signal broke
 
 const BREAK_SPEED := 6.0
 const HOLD_SPEED := 4.0
+## Letting go sets it down rather than tossing it.
+const RELEASE_SPEED := 1.5
 
 var main: Node
 var _broken := false
@@ -19,6 +21,7 @@ func setup(main_node: Node) -> void:
 	add_to_group("grabbable")
 	add_to_group("vase")
 	set_meta("max_hold_speed", HOLD_SPEED)
+	set_meta("max_release_speed", RELEASE_SPEED)
 	collision_layer = 1
 	collision_mask = 1 | 2
 	mass = 1.6
