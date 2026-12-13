@@ -314,7 +314,8 @@ class HandleWithCare extends Challenge:
 			return
 		var d := Vector2(vase.global_position.x - zone.x, vase.global_position.z - zone.z).length()
 		var resting: bool = d < ZONE_RADIUS and vase.global_position.y < 0.6 and not main.is_held(vase) \
-				and vase.linear_velocity.length() < 0.3 and vase.global_basis.y.y > 0.8
+				and vase.linear_velocity.length() < 0.3
+		# Any way up counts, as long as it is intact, in the circle and still.
 		rest_time = rest_time + get_physics_process_delta_time() if resting else 0.0
 		if rest_time > 0.6:
 			win()

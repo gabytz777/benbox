@@ -477,6 +477,16 @@ func vase_test() -> void:
 			print("TEST vase came to rest at %s (circle at %s)" % [vase.global_position, c.zone])
 	print("TEST vase level finished=%s screen=%s stars=%d time=%.1f" % [c.finished, main.ui.screen, Game.level_stars("handle_with_care"), c.elapsed])
 	await shot("vase")
+	# A vase that ends up lying on its side in the circle still counts.
+	main.start_level("handle_with_care")
+	await seconds(1.0)
+	c = main.challenge
+	vase = c.vase
+	vase.global_transform = Transform3D(Basis(Vector3.RIGHT, PI / 2), c.zone + Vector3(0.3, 0.15, 0))
+	vase.linear_velocity = Vector3.ZERO
+	vase.angular_velocity = Vector3.ZERO
+	await seconds(2.0)
+	print("TEST tipped vase: up.y=%.2f intact=%s finished=%s" % [vase.global_basis.y.y if is_instance_valid(vase) else -9.0, is_instance_valid(vase), c.finished])
 
 
 ## Bens go floppy when hit, get back up, and a grenade in a crowd gives a

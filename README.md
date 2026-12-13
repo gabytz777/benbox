@@ -58,7 +58,7 @@ Get the latest build from [Releases](https://github.com/gabytz777/benbox/release
 - **Linux:** `benbox-linux.tar.gz`. Extract it and run `./benbox.x86_64`.
 - **Android:** `benbox-phone.apk`.
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`). To make one, bump the version in `project.godot` and `export_presets.cfg`, then push a tag such as `v0.2.3`. The workflow builds all three files and publishes the release.
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). To make one, bump the version in `project.godot` and `export_presets.cfg`, then push a tag such as `v0.2.3`. The workflow builds all three files and publishes the release. The phone build is signed with the key in the `ANDROID_KEYSTORE_BASE64` repo secret, so a new APK installs over the old one.
 
 ## Play it / work on it
 1. Download **Godot 4.8 (standard, not .NET)** from https://godotengine.org/download
