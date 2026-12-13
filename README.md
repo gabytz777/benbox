@@ -1,8 +1,7 @@
 # benbox
 
 A physics playground full of **Bens**, made with **Godot 4.8**, for **Windows, Linux and Android phones**.
-Grab, throw, shoot, bat and blow things up across 10 challenge levels and 4 sandbox maps.
-Earn stars to unlock new items, maps and tools.
+Grab, throw, shoot, bat and blow things up across 8 challenge levels, or in a free sandbox with 5 maps.
 
 ## What's in it
 - **8 challenge levels**, each scoring 1–3 stars:
@@ -14,7 +13,12 @@ Earn stars to unlock new items, maps and tools.
   - Bank Shot
   - Strike!
   - Pest Control
-- **4 maps** for the sandbox: Room, Rooftop, Warehouse and Playground.
+- **5 maps** for the sandbox:
+  - The Yard: a huge lawn with a build pad, a workshop with a ramp to its roof, an 8 m launch tower, a halfpipe, a pool where things float, and a domino run
+  - Room
+  - Rooftop
+  - Warehouse
+  - Playground
 - **Talking Ben NPCs** (a third-party fan model in `models/`). They wander, flee from gunshots, chase you in some levels, get knocked over or dizzy, catch fire, and can be knocked out.
 - **Items**:
   - Gun
@@ -28,21 +32,8 @@ Earn stars to unlock new items, maps and tools.
   - Trampoline
   - Fan
   - Big Ben
-- **Unlocks by stars**:
-
-  | Stars | Unlock |
-  |---|---|
-  | 2 | Grenade |
-  | 3 | Bat |
-  | 5 | Barrel |
-  | 6 | Slow-mo |
-  | 7 | Rooftop |
-  | 10 | Big Ben |
-  | 11 | Night |
-  | 12 | Warehouse |
-  | 14 | Trampoline |
-  | 15 | Fan |
-  | 17 | Playground |
+- **Free sandbox**: every map, item and tool is open from the start. No goals, just mess around. Stars are only for the levels.
+- **Walk anywhere**: on PC and phone you walk up ramps and onto platforms, and fall off edges.
 
 - **Title screen, level select, settings** (volumes, mouse sensitivity, fullscreen, controls help) and a **save file** that keeps stars, best times and settings.
 - Music and sound effects are generated in code, so there are no audio files.
@@ -86,8 +77,8 @@ Sandbox only:
 | Tab | spawn menu |
 | F / G / B | spawn toy / grenade / Ben |
 | C | clear everything |
-| T | slow-mo (once unlocked) |
-| N | day / night (once unlocked) |
+| T | slow-mo |
+| N | day / night |
 
 ### Phone (Android) controls
 - Drag on the left side to walk with the joystick, and drag anywhere else to look.
@@ -105,10 +96,10 @@ adb install -r benbox-phone.apk
 
 ## Files (`vr_sandbox/`)
 - `main.gd`: game modes (title, sandbox, level), player, spawning (`spawn_item`), guns, explosions, effects, sound
-- `game.gd`: autoload `Game`, which holds the save file, settings, stars and unlocks
+- `game.gd`: autoload `Game`, which holds the save file, settings and stars
 - `ui.gd`: title, level select, maps, settings, pause, spawn and results screens; the HUD
 - `levels.gd`: the 8 levels; `challenge.gd`: the base class they share
-- `maps.gd`: builds the four maps and the sandbox layouts
+- `maps.gd`: builds the five maps and the sandbox layouts
 - `ben.gd`: the Ben NPC (moods, health, fire, hits); `models/`: the Ben model
 - `hand.gd`: hands, grabbing, throwing, held guns and bats, VR buttons
 - `touch_ui.gd`: on-screen phone controls
@@ -120,13 +111,13 @@ adb install -r benbox-phone.apk
 Each run plays a scripted sequence, prints `TEST` lines and saves screenshots next to the output path.
 `--fresh-save` keeps the run away from your real save file.
 
-Menus and all four maps:
+Menus and the sandbox maps:
 
 ```bash
 godot4.8 --path vr_sandbox -- --shot /tmp/out.png --screens-test --fresh-save
 ```
 
-Load each level, win it, and check stars and unlocks:
+Load each level, win it, and check stars:
 
 ```bash
 godot4.8 --path vr_sandbox -- --shot /tmp/out.png --levels-test --fresh-save
@@ -156,6 +147,12 @@ Carry the vase through level 5 and set it down:
 godot4.8 --path vr_sandbox -- --shot /tmp/out.png --vase-test --fresh-save
 ```
 
+Walk around The Yard: climb the tower and the workshop ramp, fall off an edge, float a crate in the pool:
+
+```bash
+godot4.8 --path vr_sandbox -- --shot /tmp/out.png --yard-test --fresh-save
+```
+
 Throw a grenade:
 
 ```bash
@@ -171,7 +168,7 @@ godot4.8 --path vr_sandbox -- --shot /tmp/out.png --touch --fresh-save
 Other launch flags:
 - `--level <id>` starts a level directly.
 - `--sandbox [map]` starts the sandbox.
-- `--unlock-all` opens everything.
+- `--unlock-all` opens every level.
 
 ## Future
 - **Meta Quest (VR) release.** The VR code is still in the project: hands, grabbing, punches, a wrist item picker and snap/smooth turning. Right now a headset starts straight in the sandbox with everything unlocked. Before a release it needs VR menus, VR versions of the levels, and testing on a real headset. The `Quest` export preset and `install_to_quest.ps1` are kept for that.

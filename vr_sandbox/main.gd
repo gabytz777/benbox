@@ -48,6 +48,9 @@ var _cleanup_timer := 0.0
 var _shake := 0.0
 var _last_shove := 0
 var _title_angle := 0.0
+var _fall_speed := 0.0
+## How high a ledge the PC / phone player steps up onto without jumping.
+const STEP_UP := 0.6
 
 # PC simulator / phone
 var desktop := false
@@ -295,7 +298,8 @@ func on_settings_changed() -> void:
 
 func level_finished(won: bool, stars: int, reason: String) -> void:
 	var time: float = challenge.elapsed if challenge else 0.0
-	var unlocks := Game.record(level_id, stars, time) if won else []
+	if won:
+		Game.record(level_id, stars, time)
 	play_ui("win" if won else "fail")
 	if won:
 		toast("LEVEL COMPLETE!")
@@ -303,13 +307,10 @@ func level_finished(won: bool, stars: int, reason: String) -> void:
 	if mode != "level":
 		return
 	if ui:
-		ui.show_results(won, stars, time, reason, unlocks)
+		ui.show_results(won, stars, time, reason)
 	for i in stars:
 		await get_tree().create_timer(0.25, true, false, true).timeout
 		play_ui("star")
-	if not unlocks.is_empty():
-		await get_tree().create_timer(0.3, true, false, true).timeout
-		play_ui("unlock")
 
 
 func toast(text: String) -> void:
@@ -339,8 +340,7 @@ func help_text() -> String:
 	if mode == "level":
 		return t + "\nR: restart    Esc: menu"
 	return t + "\nTab: spawn menu    F: toy    G: grenade    B: Ben    C: clear all    R: reset" + \
-		("    T: slow-mo" if Game.is_unlocked("slowmo") else "") + \
-		("    N: night" if Game.is_unlocked("night") else "") + "    Esc: menu"
+		"    T: slow-mo    N: night    Esc: menu"
 
 
 ## Where the player stands (feet).
@@ -475,8 +475,6 @@ func spawn_random(pos: Vector3) -> void:
 ## The one place every spawn path goes through. Locked items return null
 ## unless force is set (levels force their own items).
 func spawn_item(item: String, pos: Vector3, force := false) -> Node3D:
-	if not force and not Game.is_unlocked(item):
-		return null
 	match item:
 		"Ben":
 			return spawn_ben(_on_ground(pos), 1.2)
@@ -972,7 +970,7 @@ func clear_all() -> void:
 
 
 func toggle_slowmo() -> void:
-	if mode != "sandbox" or not Game.is_unlocked("slowmo"):
+	if mode != "sandbox":
 		return
 	slowmo = not slowmo
 	apply_time_scale()
@@ -990,7 +988,7 @@ func sound_time_scale() -> float:
 
 
 func toggle_night() -> void:
-	if mode != "sandbox" or not Game.is_unlocked("night"):
+	if mode != "sandbox":
 		return
 	night = not night
 	var tw := create_tween().set_parallel().set_pause_mode(Tween.TWEEN_PAUSE_PROCESS)
@@ -1120,6 +1118,27 @@ func _move_player(motion: Vector3) -> void:
 			return
 
 
+## Keeps the PC / phone player standing on whatever is under them: walks up
+## ramps and low steps, and falls off edges. Falling off the map respawns.
+func _follow_ground(dt: float) -> void:
+	var feet := player_position()
+	var q := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * STEP_UP, feet + Vector3.DOWN * 60.0, Maps.PLAYER_LAYER)
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	var floor_y: float = r.position.y if not r.is_empty() else -INF
+	if floor_y >= feet.y - 0.03:
+		_fall_speed = 0.0
+		# Ease up steps so the camera doesn't pop.
+		origin.global_position.y = lerpf(feet.y, floor_y, minf(dt * 18.0, 1.0)) if floor_y - feet.y > 0.05 else floor_y
+	else:
+		_fall_speed = minf(_fall_speed + 9.8 * dt, 30.0)
+		origin.global_position.y = maxf(feet.y - _fall_speed * dt, floor_y)
+	if origin.global_position.y < float(map_info.get("kill_y", -5.0)) - 3.0:
+		_fall_speed = 0.0
+		origin.global_position = map_info.spawn
+		camera.position = Vector3(0, 1.6, 0)
+		toast("Whoops!")
+
+
 func _process(delta: float) -> void:
 	if not desktop:
 		return
@@ -1151,6 +1170,8 @@ func _process(delta: float) -> void:
 			_move_player(Basis(Vector3.UP, yaw) * dir.normalized() * speed * real_delta)
 		if touch and touch.stick != Vector2.ZERO:
 			_move_player(Basis(Vector3.UP, yaw) * Vector3(touch.stick.x, 0, touch.stick.y) * 3.0 * real_delta)
+		if not shot_mode:
+			_follow_ground(real_delta)
 
 	for h in hands:
 		var side := -1.0 if h.is_left else 1.0

@@ -28,6 +28,8 @@ func run(m: Node, out: String, args: Array) -> void:
 		await npc_test()
 	elif args.has("--grenade-test"):
 		await grenade_test()
+	elif args.has("--yard-test"):
+		await yard_test()
 	elif main.touch_mode:
 		await touch_test()
 	else:
@@ -134,8 +136,6 @@ func levels_test() -> void:
 		print("TEST   result screen=%s stars saved=%d total=%d" % [main.ui.screen, Game.level_stars(info.id), Game.total_stars()])
 		if i == 0:
 			await shot("results")
-	print("TEST unlocked: Bat=%s Fan=%s playground=%s (total %d)" % [Game.is_unlocked("Bat"), Game.is_unlocked("Fan"),
-			Game.is_unlocked("playground"), Game.total_stars()])
 	main.start_level("bank_shot")
 	await seconds(0.5)
 	main.challenge.lose("test")
@@ -550,3 +550,64 @@ func ragdoll_test() -> void:
 	await seconds(2.5)
 	print("TEST after slow-mo: time_scale=%.2f" % Engine.time_scale)
 	await shot("ko_pile")
+
+
+## Walks the player to p on the yard, following the ground like real play.
+func walk_to(p: Vector3, speed := 4.0) -> void:
+	for i in 900:
+		var d: Vector3 = p - main.player_position()
+		d.y = 0
+		if d.length() < 0.2:
+			break
+		main.yaw = atan2(-d.x, -d.z)
+		main._move_player(d.normalized() * minf(speed / 60.0, d.length()))
+		main._follow_ground(1.0 / 60.0)
+		await get_tree().physics_frame
+
+
+## The Yard: everything spawns, the player can climb ramps and fall off
+## edges, and the pool floats things.
+func yard_test() -> void:
+	main.start_sandbox("yard")
+	await seconds(2.0)
+	main.pitch = -0.15
+	print("TEST yard: bens=%d toys=%d" % [get_tree().get_nodes_in_group("npc").size(), main.toys.get_child_count()])
+	await shot("yard_spawn")
+	# Up the launch tower ramp.
+	await walk_to(Vector3(22, 0, 4))
+	await walk_to(Vector3(22, 0, -18.5))
+	print("TEST tower top: player y=%.2f (want ~8)" % main.player_position().y)
+	look_at(Vector3(0, 0, 5))
+	main.pitch = -0.35
+	await physics(5)
+	await shot("yard_tower")
+	# Step off the side and fall.
+	await walk_to(Vector3(26.5, 0, -19))
+	for i in 120:
+		main._follow_ground(1.0 / 60.0)
+		await get_tree().physics_frame
+	print("TEST after walking off: player y=%.2f (want 0)" % main.player_position().y)
+	# Up the ramp onto the workshop roof.
+	await walk_to(Vector3(-1, 0, -11))
+	await walk_to(Vector3(-17, 0, -11))
+	await walk_to(Vector3(-22, 0, -14))
+	print("TEST workshop roof: player y=%.2f (want ~4)" % main.player_position().y)
+	look_at(Vector3(0, 0, 0))
+	main.pitch = -0.3
+	await physics(5)
+	await shot("yard_roof")
+	# Drop a crate in the pool: it should float.
+	var crate: Node3D = main.spawn_item("Crate", Vector3(-20, 3.0, 16))
+	await seconds(4.0)
+	print("TEST pool crate y=%.2f (floats if between 0.3 and 1.2)" % crate.global_position.y)
+	# Look at the halfpipe and pool from the pad.
+	main.origin.global_position = Vector3(0, 0, 12)
+	main.camera.position = Vector3(0, 1.6, 0)
+	look_at(Vector3(-20, 0, 16))
+	main.pitch = -0.2
+	await physics(5)
+	await shot("yard_pool")
+	look_at(Vector3(22, 0, 16))
+	main.pitch = -0.2
+	await physics(5)
+	await shot("yard_halfpipe")

@@ -3,8 +3,8 @@ class_name Maps
 ## layout. Static world geometry is on collision layers 1 (things hit it) and
 ## 4 (the PC player can't walk through it); player-only walls are layer 4 only.
 
-const NAMES := ["room", "rooftop", "warehouse", "playground"]
-const TITLES := {"room": "Room", "rooftop": "Rooftop", "warehouse": "Warehouse", "playground": "Playground"}
+const NAMES := ["yard", "room", "rooftop", "warehouse", "playground"]
+const TITLES := {"yard": "The Yard", "room": "Room", "rooftop": "Rooftop", "warehouse": "Warehouse", "playground": "Playground"}
 const PLAYER_LAYER := 4
 
 
@@ -19,6 +19,8 @@ static func build(name: String, main: Node, parent: Node3D) -> Dictionary:
 			return _warehouse(main, parent)
 		"playground":
 			return _playground(main, parent)
+		"yard":
+			return _yard(main, parent)
 		_:
 			return _room(main, parent)
 
@@ -294,6 +296,142 @@ static func _playground(main: Node, p: Node3D) -> Dictionary:
 	return {"spawn": Vector3(0, 0, 6.0), "yaw": 0.0, "bounds": Rect2(-13.5, -13.5, 27, 27), "kill_y": -5.0}
 
 
+# ---------------------------------------------------------------- the yard
+
+## A sloped plank from a (low end) to b (high end); the top surface runs
+## between the two points.
+static func ramp(parent: Node3D, a: Vector3, b: Vector3, width: float, color: Color) -> StaticBody3D:
+	var d := b - a
+	var length := d.length()
+	var body := box(parent, Vector3(width, 0.3, length), Vector3.ZERO, color)
+	var fwd := d.normalized()
+	var right := fwd.cross(Vector3.UP).normalized()
+	var up := right.cross(fwd)
+	body.global_transform = Transform3D(Basis(right, up, -fwd), (a + b) * 0.5 - up * 0.15)
+	return body
+
+
+## Water: floats whatever falls in and slows it down.
+class Water extends Area3D:
+	var top := 0.0
+
+	func _physics_process(_delta: float) -> void:
+		for b in get_overlapping_bodies():
+			if b is RigidBody3D and not b.freeze:
+				var depth := clampf((top - b.global_position.y) / 0.5 + 0.5, 0.0, 1.5)
+				b.apply_central_force(Vector3.UP * b.mass * 9.8 * 1.35 * depth)
+				b.linear_velocity *= 0.97
+				b.angular_velocity *= 0.97
+
+
+static func water(parent: Node3D, size: Vector3, pos: Vector3) -> void:
+	var w := Water.new()
+	w.collision_layer = 0
+	w.collision_mask = 1
+	w.top = pos.y + size.y * 0.5
+	w.position = pos
+	var cs := CollisionShape3D.new()
+	var shape := BoxShape3D.new()
+	shape.size = size
+	cs.shape = shape
+	w.add_child(cs)
+	var mi := MeshInstance3D.new()
+	var bm := BoxMesh.new()
+	bm.size = size
+	mi.mesh = bm
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.2, 0.55, 0.95, 0.55)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.roughness = 0.1
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	w.add_child(mi)
+	parent.add_child(w)
+
+
+const TOWER_Y := 8.0
+const ROOF2_Y := 4.0
+
+
+static func _yard(main: Node, p: Node3D) -> Dictionary:
+	floor_plane(p, Vector2(110, 110), 0.0, Color(0.42, 0.66, 0.33), Color(0.39, 0.62, 0.3), 55.0)
+	# Concrete build pad with a grid on it.
+	box(p, Vector3(26, 0.06, 26), Vector3(0, 0.03, 0), Color(0.6, 0.6, 0.58), 0.0, 0.95)
+	for i in range(-13, 14, 2):
+		box(p, Vector3(26, 0.004, 0.05), Vector3(0, 0.062, i), Color(0.42, 0.42, 0.42))
+		box(p, Vector3(0.05, 0.004, 26), Vector3(i, 0.062, 0), Color(0.42, 0.42, 0.42))
+
+	# Two-floor building, open at the front, with a ramp up to its roof.
+	var wall := Color(0.86, 0.84, 0.78)
+	var bx := -22.0
+	var bz := -14.0
+	box(p, Vector3(14, ROOF2_Y, 0.4), Vector3(bx, ROOF2_Y * 0.5, bz - 5), wall)
+	box(p, Vector3(0.4, ROOF2_Y, 10), Vector3(bx - 7, ROOF2_Y * 0.5, bz), wall)
+	box(p, Vector3(0.4, ROOF2_Y, 10), Vector3(bx + 7, ROOF2_Y * 0.5, bz), wall)
+	box(p, Vector3(4, ROOF2_Y, 0.4), Vector3(bx - 5, ROOF2_Y * 0.5, bz + 5), wall)
+	box(p, Vector3(14.4, 0.3, 10.4), Vector3(bx, ROOF2_Y - 0.15, bz), Color(0.6, 0.6, 0.62))
+	box(p, Vector3(14.4, 1.0, 0.25), Vector3(bx, ROOF2_Y + 0.5, bz - 5.1), wall)
+	box(p, Vector3(0.25, 1.0, 10.4), Vector3(bx - 7.1, ROOF2_Y + 0.5, bz), wall)
+	ramp(p, Vector3(-3.0, 0.0, -11.0), Vector3(bx + 7.2, ROOF2_Y, -11.0), 3.0, Color(0.55, 0.55, 0.6))
+	if not main.vr_active:
+		make_sign(p, "WORKSHOP", Vector3(bx, ROOF2_Y - 0.8, bz + 5.25), 0.0, 0.005)
+
+	# Launch tower: a long ramp up to a platform 8 m in the air.
+	var tx := 22.0
+	var tz := -20.0
+	box(p, Vector3(6, 0.3, 6), Vector3(tx, TOWER_Y - 0.15, tz), Color(0.85, 0.45, 0.2))
+	for o in [Vector2(-2.7, -2.7), Vector2(2.7, -2.7), Vector2(-2.7, 2.7), Vector2(2.7, 2.7)]:
+		box(p, Vector3(0.4, TOWER_Y - 0.3, 0.4), Vector3(tx + o.x, (TOWER_Y - 0.3) * 0.5, tz + o.y), Color(0.45, 0.45, 0.5))
+	box(p, Vector3(6, 1.0, 0.2), Vector3(tx, TOWER_Y + 0.5, tz - 3.0), Color(0.95, 0.8, 0.2))
+	ramp(p, Vector3(tx, 0.0, 2.0), Vector3(tx, TOWER_Y, tz + 3.0), 3.0, Color(0.85, 0.45, 0.2))
+	if not main.vr_active:
+		make_sign(p, "LAUNCH TOWER", Vector3(tx, TOWER_Y + 1.6, tz - 3.0), 0.0, 0.005)
+
+	# Halfpipe: two curved walls facing each other.
+	var hx := 22.0
+	var hz := 16.0
+	var r := 3.0
+	var segs := 6
+	for side: float in [-1.0, 1.0]:
+		for i in segs:
+			var a0 := (PI / 2.0) * i / segs
+			var a1 := (PI / 2.0) * (i + 1) / segs
+			var p0 := Vector3(hx + side * (3.0 + r * sin(a0)), r - r * cos(a0), hz)
+			var p1 := Vector3(hx + side * (3.0 + r * sin(a1)), r - r * cos(a1), hz)
+			var seg := box(p, Vector3((p1 - p0).length() + 0.05, 0.2, 6.0), Vector3.ZERO, Color(0.35, 0.6, 0.9), 0.0, 0.3)
+			var mid := (p0 + p1) * 0.5
+			var ang: float = atan2(p1.y - p0.y, absf(p1.x - p0.x)) * side
+			seg.global_transform = Transform3D(Basis(Vector3.BACK, ang), mid + Vector3(0.1 * sin(ang), -0.1 * cos(ang), 0))
+	box(p, Vector3(6.2, 0.1, 6.0), Vector3(hx, 0.05, hz), Color(0.35, 0.6, 0.9), 0.0, 0.3)
+
+	# Pool: low walls with water that floats things.
+	var px := -20.0
+	var pz := 16.0
+	var rim := Color(0.92, 0.92, 0.95)
+	box(p, Vector3(11, 0.8, 0.3), Vector3(px, 0.4, pz - 4), rim)
+	box(p, Vector3(11, 0.8, 0.3), Vector3(px, 0.4, pz + 4), rim)
+	box(p, Vector3(0.3, 0.8, 8.3), Vector3(px - 5.5, 0.4, pz), rim)
+	box(p, Vector3(0.3, 0.8, 8.3), Vector3(px + 5.5, 0.4, pz), rim)
+	box(p, Vector3(10.7, 0.02, 7.7), Vector3(px, 0.01, pz), Color(0.3, 0.7, 0.95))
+	water(p, Vector3(10.7, 0.7, 7.7), Vector3(px, 0.35, pz))
+
+	# Trees around the edge, a fence, and the sign.
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for i in 22:
+		var a := TAU * i / 22.0 + rng.randf_range(-0.08, 0.08)
+		var d := rng.randf_range(40.0, 47.0)
+		tree(p, Vector3(cos(a) * d, 0, sin(a) * d), rng.randf_range(2.6, 4.0))
+	var fence := Color(0.95, 0.95, 0.92)
+	for side in [-50.0, 50.0]:
+		box(p, Vector3(100, 0.6, 0.12), Vector3(0, 0.3, side), fence)
+		box(p, Vector3(0.12, 0.6, 100), Vector3(side, 0.3, 0), fence)
+	fence_player(p, Rect2(-49.5, -49.5, 99, 99), 0.0)
+	if not main.vr_active:
+		make_sign(p, "THE YARD", Vector3(0, 3.0, -14), 0.0, 0.008)
+	return {"spawn": Vector3(0, 0, 10.0), "yaw": 0.0, "bounds": Rect2(-48, -48, 96, 96), "kill_y": -5.0}
+
+
 # ---------------------------------------------------------------- sandbox layouts
 
 ## Toys for free play on each map. Locked items are skipped by spawn_item().
@@ -336,6 +474,8 @@ static func layout(name: String, m: Node) -> void:
 			m.spawn_gun(Vector3(-0.4, 0.1, 4.2), Color("06d6a0"))
 			for pos in [Vector3(-6, 0.12, -5), Vector3(-4, 0, 1), Vector3(5, 0, -2), Vector3(3, 0, 3), Vector3(-1, 0, -6)]:
 				m.spawn_ben(pos, 1.2 if randf() < 0.7 else 0.6)
+		"yard":
+			_yard_layout(m)
 		_:
 			_room_layout(m)
 
@@ -375,3 +515,39 @@ static func _room_layout(m: Node) -> void:
 	var bat = m.spawn_item("Bat", Vector3(0.8, 0.45, -0.5))
 	if bat:
 		bat.rotation = Vector3(-1.2, 0, 0)
+
+
+static func _yard_layout(m: Node) -> void:
+	# Weapons table by the spawn.
+	m.spawn_gun(Vector3(-0.6, 0.15, 8.0), Color("3a86ff"))
+	m.spawn_gun(Vector3(0.2, 0.15, 8.0), Color("ff7b00"))
+	m.spawn_item("Bat", Vector3(1.0, 0.15, 8.0))
+	for i in 4:
+		m.spawn_item("Grenade", Vector3(-1.6 + i * 0.12, 0.1, 8.2))
+	# Crate pyramid and a domino run on the pad.
+	for row in 4:
+		for i in 4 - row:
+			m.spawn_item("Crate", Vector3(-6 + i * 0.42 + row * 0.21, 0.26 + row * 0.4, -4))
+	for i in 24:
+		var t := i / 23.0
+		var pos := Vector3(lerpf(2.0, 10.0, t), 0.0, -2.0 - sin(t * PI) * 4.0)
+		var nxt := Vector3(lerpf(2.0, 10.0, t + 0.01), 0.0, -2.0 - sin((t + 0.01) * PI) * 4.0)
+		var d: Node3D = m.spawn_toy("box", Vector3(0.1, 0.8, 0.4), pos + Vector3.UP * 0.47, Color.from_hsv(t, 0.7, 0.95))
+		d.look_at(nxt + Vector3.UP * 0.47, Vector3.UP)
+		d.rotate_object_local(Vector3.UP, PI / 2.0)
+	# Toys around the place.
+	m.spawn_item("Trampoline", Vector3(22, 0, -12))
+	m.spawn_item("Fan", Vector3(4, 0.3, 4))
+	for i in 3:
+		m.spawn_item("Barrel", Vector3(21 + i * 0.9, 8.0, -21))
+	for pos in [Vector3(-20, 1.0, 15), Vector3(-18, 1.0, 17)]:
+		m.spawn_item("Beach ball", pos)
+	for i in 5:
+		m.spawn_item("Ball", Vector3(20 + i * 0.6, 0.3, 16))
+	for i in 3:
+		m.spawn_item("Crate", Vector3(-24 + i * 1.5, 0.2, -16))
+	# Bens everywhere, and one big one.
+	for pos in [Vector3(-3, 0, -1), Vector3(4, 0, -8), Vector3(-8, 0, 3), Vector3(10, 0, 6),
+			Vector3(-22, ROOF2_Y, -14), Vector3(-20, 0, -12), Vector3(22, TOWER_Y, -19), Vector3(-17, 0, 10), Vector3(18, 0, 18)]:
+		m.spawn_ben(pos, 1.2)
+	m.spawn_item("Big Ben", Vector3(-6, 0, -18))

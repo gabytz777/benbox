@@ -4,11 +4,9 @@
 - **Game structure:** title screen, level select, map select, settings, pause, results.
 - **Save file** (`user://save.cfg`) holds stars, best times and settings.
 - **8 challenge levels** with 1–3 stars each (24 in total) and best times.
-- **Unlocks by stars:**
-  - items: Grenade, Bat, Barrel, Big Ben, Trampoline, Fan
-  - maps: Rooftop, Warehouse, Playground
-  - tools: Slow-mo, Night
-- **4 maps:** Room, Rooftop, Warehouse, Playground.
+- **Free sandbox:** every map, item and tool open from the start.
+- **5 maps:** The Yard, Room, Rooftop, Warehouse, Playground.
+- **Walkable heights** on PC and phone: ramps, platforms and falling off edges.
 - **Smarter Bens** (the Talking Ben model). Bens have:
   - moods: idle, wander, flee, chase, knocked, dizzy
   - fire

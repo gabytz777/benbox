@@ -1,24 +1,8 @@
 extends Node
-## Autoload "Game": saved progress (stars per level), unlocks and settings.
+## Autoload "Game": saved progress (stars per level) and settings.
 ## Saved to user://save.cfg (test runs with --fresh-save use save_test.cfg).
 
 var save_path := "user://save.cfg"
-
-## What stars unlock. Items show up in the spawn menu, maps in the sandbox
-## map list, and "slowmo" / "night" turn on those sandbox tools.
-const UNLOCKS := [
-	{"key": "Grenade", "stars": 2, "kind": "item"},
-	{"key": "Bat", "stars": 3, "kind": "item"},
-	{"key": "Barrel", "stars": 5, "kind": "item"},
-	{"key": "slowmo", "stars": 6, "kind": "tool", "label": "Slow-mo"},
-	{"key": "rooftop", "stars": 7, "kind": "map", "label": "Rooftop map"},
-	{"key": "Big Ben", "stars": 10, "kind": "item"},
-	{"key": "night", "stars": 11, "kind": "tool", "label": "Night mode"},
-	{"key": "warehouse", "stars": 12, "kind": "map", "label": "Warehouse map"},
-	{"key": "Trampoline", "stars": 14, "kind": "item"},
-	{"key": "Fan", "stars": 15, "kind": "item"},
-	{"key": "playground", "stars": 17, "kind": "map", "label": "Playground map"},
-]
 
 var stars := {}          # level id -> best stars (0..3)
 var best_times := {}     # level id -> best time in seconds
@@ -67,36 +51,13 @@ func level_stars(id: String) -> int:
 	return int(stars.get(id, 0))
 
 
-func is_unlocked(key: String) -> bool:
-	if unlock_everything:
-		return true
-	for u in UNLOCKS:
-		if u.key == key:
-			return total_stars() >= u.stars
-	return true  # not in the table: always available
-
-
-func stars_needed(key: String) -> int:
-	for u in UNLOCKS:
-		if u.key == key:
-			return u.stars
-	return 0
-
-
-## Store a level result. Returns the unlocks this result just earned.
-func record(id: String, got: int, time: float) -> Array:
-	var before := total_stars()
+## Store a level result.
+func record(id: String, got: int, time: float) -> void:
 	if got > level_stars(id):
 		stars[id] = got
 	if got > 0 and (not best_times.has(id) or time < best_times[id]):
 		best_times[id] = time
 	save_game()
-	var after := total_stars()
-	var fresh := []
-	for u in UNLOCKS:
-		if u.stars > before and u.stars <= after:
-			fresh.append(u.get("label", u.key))
-	return fresh
 
 
 func set_setting(key: String, value) -> void:

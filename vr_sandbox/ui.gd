@@ -241,27 +241,12 @@ func show_title() -> void:
 	stars.add_child(si)
 	stars.add_child(_label(" %d / %d" % [Game.total_stars(), Levels.LIST.size() * 3], font_size))
 	vb.add_child(stars)
-	var nu := _next_unlock_text()
-	if nu != "":
-		var l := _label(nu, int(font_size * 0.7), Color(0.75, 0.8, 0.9))
-		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vb.add_child(l)
 	_button(vb, "Play", show_levels)
 	_button(vb, "Sandbox", show_maps)
 	_button(vb, "Settings", show_settings.bind(show_title))
 	if not OS.has_feature("web"):
 		_button(vb, "Quit", func(): main.get_tree().quit())
 	_focus_first()
-
-
-func _next_unlock_text() -> String:
-	if Game.unlock_everything:
-		return ""
-	var have := Game.total_stars()
-	for u in Game.UNLOCKS:
-		if u.stars > have:
-			return "Next unlock at %d stars: %s" % [u.stars, u.get("label", u.key)]
-	return "Everything unlocked!"
 
 
 func show_levels() -> void:
@@ -290,13 +275,11 @@ func show_levels() -> void:
 func show_maps() -> void:
 	screen = "maps"
 	var vb := _begin("SANDBOX")
-	var sub := _label("Pick a map. Earn stars in the levels to unlock more.", int(font_size * 0.75))
+	var sub := _label("Every map, every item, no goals. Mess around.", int(font_size * 0.75))
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(sub)
 	for name in Maps.NAMES:
-		var open: bool = name == "room" or Game.is_unlocked(name)
-		var text: String = Maps.TITLES[name] if open else "%s  (needs %d stars)" % [Maps.TITLES[name], Game.stars_needed(name)]
-		_button(vb, text, main.start_sandbox.bind(name), 14.0, 2.2, open)
+		_button(vb, Maps.TITLES[name], main.start_sandbox.bind(name), 14.0, 2.2)
 	_button(vb, "Back", show_title)
 	_back = show_title
 	_focus_first()
@@ -358,14 +341,12 @@ func show_pause() -> void:
 		_button(vb, "Level select", main.go_title.bind("levels"))
 	else:
 		_button(vb, "Spawn item...", show_spawn)
-		if Game.is_unlocked("slowmo"):
-			_button(vb, "Slow-mo: ON" if main.slowmo else "Slow-mo: OFF", func():
-				main.toggle_slowmo()
-				show_pause())
-		if Game.is_unlocked("night"):
-			_button(vb, "Make it day" if main.night else "Make it night", func():
-				main.toggle_night()
-				show_pause())
+		_button(vb, "Slow-mo: ON" if main.slowmo else "Slow-mo: OFF", func():
+			main.toggle_slowmo()
+			show_pause())
+		_button(vb, "Make it day" if main.night else "Make it night", func():
+			main.toggle_night()
+			show_pause())
 		_button(vb, "Clear all", func():
 			close()
 			main.clear_all())
@@ -389,17 +370,15 @@ func show_spawn() -> void:
 	grid.add_theme_constant_override("v_separation", int(font_size * 0.4))
 	vb.add_child(grid)
 	for item in main.ITEMS:
-		var open: bool = Game.is_unlocked(item)
-		var text: String = item if open else "%s\n%d stars" % [item, Game.stars_needed(item)]
-		_button(grid, text, func():
+		_button(grid, item, func():
 			close()
-			main.spawn_in_front(item), 7.0, 2.8, open)
+			main.spawn_in_front(item), 7.0, 2.8)
 	_button(vb, "Close", close)
 	main.pause_game(true)
 	_focus_first()
 
 
-func show_results(won: bool, stars: int, time: float, reason: String, unlocks: Array) -> void:
+func show_results(won: bool, stars: int, time: float, reason: String) -> void:
 	screen = "results"
 	_back = Callable()
 	var vb := _begin("LEVEL COMPLETE!" if won else "NOT QUITE...", int(font_size * 1.6))
@@ -412,10 +391,6 @@ func show_results(won: bool, stars: int, time: float, reason: String, unlocks: A
 	var l := _label(info, font_size)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	vb.add_child(l)
-	if not unlocks.is_empty():
-		var u := _label("Unlocked: " + ", ".join(unlocks) + "!", font_size, Color(0.4, 1, 0.5))
-		u.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		vb.add_child(u)
 	var next := Levels.next_id(main.level_id)
 	if won and next != "":
 		_button(vb, "Next level", main.start_level.bind(next))

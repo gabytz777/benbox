@@ -84,12 +84,11 @@ func _process(_delta: float) -> void:
 	_place("reach", Rect2(s.x - 52 * u, s.y - 20 * u, 18 * u, 16 * u), u)
 	_place("grip_l", Rect2(3 * u, 24 * u, 25 * u, 24 * u), u)
 	_lit("slow", main.slowmo)
-	# Sandbox-only buttons hide in levels, and locked tools stay hidden.
+	# Sandbox-only buttons hide in levels.
 	var top := ["menu", "reset"]
 	if main.mode == "sandbox":
 		top.append("clear")
-		if Game.is_unlocked("slowmo"):
-			top.append("slow")
+		top.append("slow")
 		top.append("spawn")
 	for name in ["clear", "slow", "spawn"]:
 		_buttons[name].visible = top.has(name)
