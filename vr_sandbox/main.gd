@@ -57,6 +57,8 @@ const STEP_UP := 0.6
 const SEATED_BOOST := 0.45
 ## How far a VR hand can pull things from.
 const PULL_RANGE := 4.0
+## VR aim help: how far past a Ben's edge (metres per metre of distance) still hits.
+const AIM_HELP := 0.04
 
 # PC simulator / phone
 var desktop := false
@@ -374,7 +376,7 @@ func help_text() -> String:
 	if vr_active:
 		return "Grip or trigger: grab. Point at far things to pull them to you.\n" + \
 			"Swing and let go: throw    Fists: punch\n" + \
-			"Gun: hold the grip, pull the trigger    Bat: hold the grip and swing\n" + \
+			"Gun: pull the trigger, let go of the grip to drop    Bat: hold the grip and swing\n" + \
 			"Grenade: let go or throw, BOOM after 2.5 s\n" + \
 			"Left stick: walk (click: run)    Right stick: turn\n" + \
 			"Menu button or Y: pause\n\n" + \
@@ -697,6 +699,8 @@ func spawn_gun(pos: Vector3, accent: Color) -> RigidBody3D:
 	gun.collision_layer = 1
 	gun.collision_mask = 1 | 2
 	gun.mass = 0.8
+	gun.center_of_mass_mode = RigidBody3D.CENTER_OF_MASS_MODE_CUSTOM   # turn around the handle
+	gun.center_of_mass = Vector3.ZERO
 	gun.continuous_cd = true
 	var dark := Color(0.12, 0.12, 0.14)
 	var slide := BoxMesh.new()
@@ -735,6 +739,46 @@ func spawn_gun(pos: Vector3, accent: Color) -> RigidBody3D:
 	return gun
 
 
+## Where a shot fired now would go: {from, dir, end, collider (or null)}.
+## In VR a shot that would only just miss a standing Ben bends towards him.
+func aim_shot(gun: RigidBody3D, hand: VRHand) -> Dictionary:
+	var from := camera.global_position
+	var dir := -camera.global_basis.z
+	if not desktop:
+		var t := hand.gun_transform()
+		from = t * (gun.get_node("Muzzle") as Node3D).position
+		dir = -t.basis.z
+	var exclude: Array[RID] = [gun.get_rid()]
+	for h in hands:
+		if h.held and is_instance_valid(h.held):
+			exclude.append(h.held.get_rid())
+	var s := _shot_ray(from, dir, exclude)
+	if desktop or s.collider is RigidBody3D:
+		return s
+	var best_miss := INF
+	for b in get_tree().get_nodes_in_group("npc"):
+		if not b.is_standing():
+			continue
+		var to: Vector3 = b.global_position + Vector3.UP * b.height * 0.55 - from
+		var along := to.dot(dir)
+		var miss := (to - dir * along).length()
+		if along < 0.3 or miss > b.height * 0.25 + along * AIM_HELP or miss > best_miss:
+			continue
+		var helped := _shot_ray(from, to.normalized(), exclude)
+		if helped.collider == b:
+			best_miss = miss
+			s = helped
+	return s
+
+
+func _shot_ray(from: Vector3, dir: Vector3, exclude: Array[RID]) -> Dictionary:
+	var end := from + dir * 60.0
+	var q := PhysicsRayQueryParameters3D.create(from, end, 1)
+	q.exclude = exclude
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	return {"from": from, "dir": dir, "end": end if r.is_empty() else r.position, "collider": null if r.is_empty() else r.collider}
+
+
 func fire_gun(gun: RigidBody3D, hand: VRHand) -> void:
 	var now := Time.get_ticks_msec()
 	if now - int(gun.get_meta("last_shot", -1000)) < 120:
@@ -748,30 +792,16 @@ func fire_gun(gun: RigidBody3D, hand: VRHand) -> void:
 		return
 	if ammo > 0:
 		gun.set_meta("ammo", ammo - 1)
-	var from: Vector3
-	var dir: Vector3
-	if desktop:
-		from = camera.global_position
-		dir = -camera.global_basis.z
-	else:
-		from = muzzle.global_position
-		dir = -muzzle.global_basis.z
-	var q := PhysicsRayQueryParameters3D.create(from, from + dir * 60.0, 1)
-	var exclude: Array[RID] = [gun.get_rid()]
-	for h in hands:
-		if h.held and is_instance_valid(h.held):
-			exclude.append(h.held.get_rid())
-	q.exclude = exclude
-	var r := get_world_3d().direct_space_state.intersect_ray(q)
-	var end := from + dir * 60.0
-	if not r.is_empty():
-		end = r.position
-		var c = r.collider
+	var s := aim_shot(gun, hand)
+	var dir: Vector3 = s.dir
+	var end: Vector3 = s.end
+	if s.collider:
+		var c = s.collider
 		if c is RigidBody3D:
 			c.sleeping = false
-			c.apply_impulse(dir * clampf(c.mass * 3.0, 2.0, 22.0), r.position - c.global_position)
+			c.apply_impulse(dir * clampf(c.mass * 3.0, 2.0, 22.0), end - c.global_position)
 		if c.has_method("on_shot"):
-			c.on_shot(r.position)
+			c.on_shot(end)
 			play_sfx("boing", end, -2.0)
 		_spark(end)
 	_tracer(muzzle.global_position, end)

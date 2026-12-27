@@ -65,7 +65,7 @@ Everything is in VR: the menus, all 8 levels and the sandbox.
 | Grip (or trigger) | grab; point at something up to 4 m away to pull it to you |
 | Swing and let go | throw |
 | Fists | punch Bens |
-| Gun | hold with the grip, shoot with the trigger |
+| Gun | the trigger shoots where the laser dot is; let go of the grip to drop it |
 | Bat | hold with the grip and swing |
 | Left stick | walk (click it to run) |
 | Right stick | turn |
@@ -80,7 +80,7 @@ Sandbox only:
 | X | next item |
 | Right stick click | slow-mo |
 
-Settings has smooth or snap turning, darker edges while you move (against motion sickness) and a seated mode that makes you taller. Vive wands have no A/B/X/Y buttons, so use the menu button and spawn things from the pause menu.
+Settings has smooth or snap turning, the gun's laser sight, darker edges while you move (against motion sickness) and a seated mode that makes you taller. Vive wands have no A/B/X/Y buttons, so use the menu button and spawn things from the pause menu.
 
 Releases are built by GitHub Actions (`.github/workflows/release.yml`). To make one, bump the version in `project.godot` and `export_presets.cfg`, then push a tag such as `v0.2.3`. The workflow builds all four files and publishes the release. The phone and Quest builds are signed with the key in the `ANDROID_KEYSTORE_BASE64` repo secret, so a new APK installs over the old one.
 

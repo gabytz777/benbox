@@ -43,6 +43,12 @@ var _running := false
 ## A far object is on its way into the hand (seconds since it was grabbed), or -1.
 var _pull_time := -1.0
 var _marker: MeshInstance3D
+## The gun was picked up (or squeezed since) with the grip, so letting go of the
+## grip drops it. Picked up with just the trigger, it stays in the hand.
+var _gun_gripped := false
+var _laser: MeshInstance3D
+var _laser_dot: MeshInstance3D
+var _laser_mat: StandardMaterial3D
 
 ## Desktop test mode (no headset): values are set from main.gd instead of the controller.
 var desktop_mode := false
@@ -73,7 +79,7 @@ func setup(left: bool, main_node: Node) -> void:
 	palm_body.sync_to_physics = true
 	palm_body.collision_layer = 2
 	palm_body.collision_mask = 0
-	palm_body.position = Vector3(0.035 * sx, -0.025, 0.0)
+	palm_body.position = Vector3(0.035 * sx, 0.025, 0.0)
 	var shape := CollisionShape3D.new()
 	var sphere := SphereShape3D.new()
 	sphere.radius = 0.035
@@ -99,6 +105,54 @@ func setup(left: bool, main_node: Node) -> void:
 	_marker.top_level = true
 	_marker.visible = false
 	add_child(_marker)
+	_build_laser()
+
+
+func _build_laser() -> void:
+	_laser_mat = StandardMaterial3D.new()
+	_laser_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_laser_mat.disable_fog = true
+	var beam := BoxMesh.new()
+	beam.size = Vector3(0.003, 0.003, 1.0)
+	var dot := SphereMesh.new()
+	dot.radius = 0.5
+	dot.height = 1.0
+	dot.radial_segments = 10
+	dot.rings = 5
+	_laser = MeshInstance3D.new()
+	_laser.mesh = beam
+	_laser_dot = MeshInstance3D.new()
+	_laser_dot.mesh = dot
+	for mi in [_laser, _laser_dot]:
+		mi.material_override = _laser_mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mi.top_level = true
+		mi.visible = false
+		add_child(mi)
+
+
+## Laser sight on a held gun: shows exactly where the next shot lands.
+func _update_laser() -> void:
+	var on: bool = not desktop_mode and _holding_gun() and _pull_time < 0.0 \
+			and Game.settings.vr_laser and main.is_gameplay()
+	_laser.visible = on
+	_laser_dot.visible = on
+	if not on:
+		return
+	var s: Dictionary = main.aim_shot(held, self)
+	var d: Vector3 = s.end - s.from
+	var length := maxf(d.length(), 0.01)
+	_laser_mat.albedo_color = Color(0.3, 1.0, 0.3) if s.collider is Ben or s.collider is Ragdoll.Part else Color(1, 0.15, 0.1)
+	var up := Vector3.UP if absf(s.dir.y) < 0.95 else Vector3.RIGHT
+	_laser.global_transform = Transform3D(Basis.looking_at(s.dir, up) * Basis.from_scale(Vector3(1, 1, length)), (s.from + s.end) * 0.5)
+	# Grow with distance so the dot stays easy to see.
+	_laser_dot.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * clampf(length * 0.01, 0.015, 0.15)), s.end)
+
+
+## Where a held gun points in VR: straight from the hand, so the gun's own
+## physics wobble never spoils a shot.
+func gun_transform() -> Transform3D:
+	return Transform3D(_aim_basis().orthonormalized(), grab_point.global_position)
 
 
 # ---------------------------------------------------------------- input
@@ -130,6 +184,7 @@ func _process(delta: float) -> void:
 	curl_rest = lerpf(curl_rest, tgt_rest, k)
 	curl_thumb = lerpf(curl_thumb, clampf(tgt_thumb, 0.0, 1.0), k)
 	_apply_curl()
+	_update_laser()
 
 	if desktop_mode or not main.is_gameplay():
 		return
@@ -278,14 +333,16 @@ func _physics_process(delta: float) -> void:
 			elif want < 0.35:
 				gripping = false
 		else:
-			# VR: hold with grip, shoot with trigger.
+			# VR: the trigger shoots, letting go of the grip drops it.
 			var t := _trigger()
-			if want < 0.35:
-				gripping = false
+			if _grip() > 0.6:
+				_gun_gripped = true
+			if _gun_gripped and _grip() < 0.35:
+				gripping = t > 0.35   # a pulled trigger mustn't grab it right back
 				release(true)
 			elif t < 0.3:
 				trigger_armed = true
-			elif t > 0.7 and trigger_armed and _grip() > 0.35:
+			elif t > 0.55 and trigger_armed:
 				trigger_armed = false
 				main.fire_gun(held, self)
 	elif not gripping and want > 0.6:
@@ -311,12 +368,21 @@ func force_grab(best: RigidBody3D) -> void:
 	release(false)
 	held = best
 	trigger_armed = false
+	_gun_gripped = false
 	_pull_time = -1.0
 	held_offset = Transform3D.IDENTITY
 	best.gravity_scale = 0.0
 	best.sleeping = false
-	best.add_collision_exception_with(palm_body)
+	_ignore_palms(best)
 	gripping = desktop_grip > 0.6
+
+
+## Held things pass through the hand. Guns and bats pass through the other one
+## too, so it can support them.
+func _ignore_palms(b: RigidBody3D) -> void:
+	for h in main.hands:
+		if h == self or _fixed_pose(b):
+			b.add_collision_exception_with(h.palm_body)
 
 
 func _try_grab() -> void:
@@ -332,6 +398,9 @@ func _try_grab() -> void:
 	for h in hits:
 		var c = h.collider
 		if c is RigidBody3D and c.is_in_group("grabbable"):
+			# Steadying a gun or bat with the other hand doesn't snatch it.
+			if not desktop_mode and _fixed_pose(c) and main.is_held(c):
+				continue
 			var d: float = c.global_position.distance_to(grab_point.global_position)
 			if d < best_d:
 				best_d = d
@@ -351,6 +420,7 @@ func _try_grab() -> void:
 			other.release(false)
 	held = best
 	trigger_armed = false
+	_gun_gripped = false
 	_pull_time = 0.0 if pulled and not desktop_mode else -1.0
 	if _fixed_pose(best):
 		held_offset = Transform3D.IDENTITY  # held by the handle, see _drive_held
@@ -360,7 +430,7 @@ func _try_grab() -> void:
 		held_offset = grab_point.global_transform.affine_inverse() * best.global_transform
 	best.gravity_scale = 0.0
 	best.sleeping = false
-	best.add_collision_exception_with(palm_body)
+	_ignore_palms(best)
 	pulse(0.6, 0.05)
 
 
@@ -369,7 +439,7 @@ func _try_grab() -> void:
 func _drive_held(delta: float) -> void:
 	var target := grab_point.global_transform * held_offset
 	if held.is_in_group("gun"):
-		target = Transform3D(_aim_basis().orthonormalized(), grab_point.global_position)
+		target = gun_transform()
 	elif held.is_in_group("bat"):
 		var grip := BAT_GRIP_PC if desktop_mode else BAT_GRIP
 		target = Transform3D(_aim_basis().orthonormalized() * Basis.from_euler(grip), grab_point.global_position)
@@ -429,20 +499,23 @@ func release(throw: bool) -> void:
 		var wb: WeakRef = weakref(b)   # b may be freed before the timer fires (map change)
 		get_tree().create_timer(0.3).timeout.connect(func():
 			var body = wb.get_ref()
-			if body and body != held and is_instance_valid(palm_body):
-				body.remove_collision_exception_with(palm_body))
+			if body and not main.is_held(body):
+				for h in main.hands:
+					body.remove_collision_exception_with(h.palm_body))
 	held = null
 
 
 # ---------------------------------------------------------------- hand model
 
-## Built as a right hand in grip space (-Z forward, palm facing -X) and
-## mirrored for the left hand.
+## OpenXR grip space, right hand: -Z runs along the controller's handle from
+## the little finger to the thumb, the palm faces -X, so open fingers point
+## along -Y and the arm comes in from +Y. The parts below are laid out with
+## the fingers along +Y, which the root's Y flip turns round. The left hand is
+## the mirror image.
 func _build_hand_model() -> Node3D:
 	var root := Node3D.new()
 	root.name = "HandModel"
-	if is_left:
-		root.scale = Vector3(-1, 1, 1)
+	root.scale = Vector3(-1 if is_left else 1, -1, 1)
 
 	var skin := StandardMaterial3D.new()
 	skin.albedo_color = Color(0.96, 0.78, 0.64)

@@ -645,7 +645,8 @@ func vr_hand(left: bool, pos: Vector3, target: Vector3) -> void:
 	var w := Transform3D(Basis.looking_at(target - pos), pos)
 	var l: Transform3D = main.origin.global_transform.affine_inverse() * w
 	var which := &"left_hand" if left else &"right_hand"
-	_vr_pose(which, &"grip", l)
+	# Real controllers: the handle tilts back about 50 degrees from the aim ray.
+	_vr_pose(which, &"grip", l * Transform3D(Basis(Vector3.RIGHT, deg_to_rad(50)), Vector3.ZERO))
 	_vr_pose(which, &"aim", l)
 
 
@@ -703,6 +704,15 @@ func vr_test() -> void:
 	check("start point: head over spawn", Vector2(cam.global_position.x, cam.global_position.z - 0.35).length() < 0.02)
 	check("start point: facing the map", (-cam.global_basis.z).dot(Vector3.FORWARD) > 0.99)
 	await vr_shot("vr_title")
+	vr_hand(true, cam.global_position + Vector3(-0.15, -0.12, -0.4), cam.global_position + Vector3(-0.15, -0.12, -5))
+	vr_hand(false, cam.global_position + Vector3(0.15, -0.12, -0.4), cam.global_position + Vector3(0.15, -0.12, -5))
+	await vr_shot("vr_hands")
+	for left in [true, false]:
+		vr_input(left, &"grip", 1.0)
+	await frames(30)
+	await vr_shot("vr_fists")
+	for left in [true, false]:
+		vr_input(left, &"grip", 0.0)
 	await vr_click("Controls")
 	check("controls screen", main.ui.screen == "controls")
 	await vr_shot("vr_controls")
@@ -746,6 +756,43 @@ func vr_test() -> void:
 	vr_input(false, &"grip", 1.0)
 	await physics(50)
 	check("holding the gun", main.hands[1].held == tut.gun and tut.step == 3)
+	# Steady it with the other hand: that must not take or knock the gun.
+	vr_hand(true, hp + Vector3(-0.05, -0.02, 0), tut.ben.global_position)
+	vr_input(true, &"grip", 1.0)
+	await physics(20)
+	check("two-handed hold keeps the gun", main.hands[1].held == tut.gun and main.hands[0].held == null)
+	vr_input(true, &"grip", 0.0)
+	vr_hand(true, Vector3(-0.2, 1.3, 0), Vector3(-0.2, 1.3, -5))
+	# Drop it, then pick it up with the trigger only: it stays and still shoots.
+	vr_input(false, &"grip", 0.0)
+	await physics(40)
+	check("letting go of the grip drops the gun", main.hands[1].held == null)
+	for i in 10:
+		vr_hand(false, hp, tut.gun.global_position)
+		await physics(1)
+	vr_input(false, &"trigger", 1.0)
+	await physics(50)
+	vr_input(false, &"trigger", 0.0)
+	await physics(20)
+	check("trigger pick-up stays in the hand", main.hands[1].held == tut.gun)
+	# Aim just past his side: the aim help should still hit.
+	var no_help: Array[RID] = [tut.gun.get_rid()]
+	var off := 0.0
+	while off < 1.0:
+		off += 0.03
+		vr_hand(false, hp, tut.ben.global_position + Vector3(off, 0.6, 0))
+		await physics(3)
+		var g: Transform3D = main.hands[1].gun_transform()
+		if main._shot_ray(g * Vector3(0, 0.055, -0.21), -g.basis.z, no_help).collider != tut.ben:
+			break
+	check("near miss (%.2f m off centre) hits" % off, main.aim_shot(tut.gun, main.hands[1]).collider == tut.ben)
+	vr_hand(false, hp, tut.ben.global_position + Vector3(1.5, 0.6, 0))
+	await physics(5)
+	check("wide miss misses", main.aim_shot(tut.gun, main.hands[1]).collider != tut.ben)
+	vr_hand(false, hp + Vector3(-0.1, 0.12, -0.35), tut.ben.global_position + Vector3(0, 0.6, 0))
+	vr_hand(true, Vector3(-0.25, 1.42, -0.25), Vector3(-0.25, 1.42, -5))
+	await physics(10)
+	await vr_shot("vr_gun")
 	for i in 40:
 		if not is_instance_valid(tut) or not tut.ben.is_alive():
 			break

@@ -325,7 +325,7 @@ func show_settings(back: Callable) -> void:
 		grid.add_child(sl)
 	var checks := [["Show controls help", "show_help"]]
 	if main.vr_active:
-		checks = [["Smooth turning", "smooth_turn"], ["Darken edges while moving", "vr_vignette"],
+		checks = [["Smooth turning", "smooth_turn"], ["Darken edges while moving", "vr_vignette"], ["Laser sight on guns", "vr_laser"],
 				["Playing seated (makes you taller)", "vr_seated"]]
 	elif not OS.has_feature("mobile"):
 		checks.append(["Fullscreen", "fullscreen"])

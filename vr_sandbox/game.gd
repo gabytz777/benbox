@@ -14,6 +14,7 @@ var settings := {
 	"smooth_turn": false,
 	"vr_vignette": true,
 	"vr_seated": false,
+	"vr_laser": true,
 	"show_help": true,
 	"fullscreen": false,
 }
