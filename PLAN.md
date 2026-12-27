@@ -26,7 +26,10 @@
   - `--grenade-test`
   - `--touch`
 
+- **VR version** (Meta Quest and PC headsets): menus you point at, all levels, the sandbox, comfort settings.
+
 ## Next
+- [ ] Play the VR version on a real headset: comfort, menu size, frame rate in The Yard on a Quest 2.
 - [ ] Rebuild the Windows .exe and the phone APK, and play them on a real PC and phone.
 - [ ] Check the Windows icon shows on the .exe (`modify_resources` is on).
 - [ ] Balance the star times after real play.
@@ -35,9 +38,4 @@
 - [ ] Before any public release (Play Store, itch.io): Talking Ben belongs to Outfit7, so the model would need replacing or permission.
 
 ## Future (not now)
-- **Meta Quest (VR) release.** The VR code is kept (hands, punches, wrist picker, turning), but menus and levels are PC/phone only. A headset starts in the sandbox with everything unlocked.
-  To release it still needs:
-  - menus you can point at in VR
-  - VR versions of the levels
-  - testing on a real headset
 - **itch.io page.**

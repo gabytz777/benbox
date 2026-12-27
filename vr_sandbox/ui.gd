@@ -52,8 +52,8 @@ func setup(m: Node) -> void:
 	layer = 20
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	m.get_tree().quit_on_go_back = false
-	var vh: float = m.get_viewport().get_visible_rect().size.y
-	font_size = clampi(int(vh * (0.04 if m.touch_mode else 0.026)), 16, 64)
+	var vh: float = get_viewport().get_visible_rect().size.y
+	font_size = clampi(int(vh * (0.04 if m.touch_mode else 0.029 if m.vr_active else 0.026)), 16, 64)
 	var theme := Theme.new()
 	theme.default_font_size = font_size
 
@@ -112,6 +112,7 @@ func setup(m: Node) -> void:
 	var dim := ColorRect.new()
 	dim.color = Color(0, 0, 0, 0.5)
 	dim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	dim.visible = not m.vr_active
 	overlay.add_child(dim)
 	center = CenterContainer.new()
 	center.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -189,7 +190,7 @@ func _button(parent: Control, text: String, action: Callable, w := 11.0, h := 2.
 
 
 func _focus_first() -> void:
-	if main.touch_mode:
+	if main.touch_mode or main.vr_active:
 		return
 	await get_tree().process_frame
 	for b in _all_controls(_panel):
@@ -243,6 +244,8 @@ func show_title() -> void:
 	vb.add_child(stars)
 	_button(vb, "Play", show_levels)
 	_button(vb, "Sandbox", show_maps)
+	if main.vr_active:
+		_button(vb, "Controls", show_controls.bind(show_title))
 	_button(vb, "Settings", show_settings.bind(show_title))
 	if not OS.has_feature("web"):
 		_button(vb, "Quit", func(): main.get_tree().quit())
@@ -285,6 +288,17 @@ func show_maps() -> void:
 	_focus_first()
 
 
+## The VR buttons (PC and phone show theirs on the HUD).
+func show_controls(back: Callable) -> void:
+	screen = "controls"
+	_back = back
+	var vb := _begin("CONTROLS")
+	var l := _label(main.help_text(), int(font_size * 0.95))
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	vb.add_child(l)
+	_button(vb, "Back", func(): back.call())
+
+
 func show_settings(back: Callable) -> void:
 	screen = "settings"
 	_back = back
@@ -296,6 +310,8 @@ func show_settings(back: Callable) -> void:
 	vb.add_child(grid)
 	for spec in [["Master volume", "master_volume", 0.0, 1.0], ["Music", "music_volume", 0.0, 1.0],
 			["Effects", "sfx_volume", 0.0, 1.0], ["Mouse sensitivity", "mouse_sensitivity", 0.3, 3.0]]:
+		if spec[1] == "mouse_sensitivity" and main.vr_active:
+			continue
 		if spec[1] == "mouse_sensitivity" and main.touch_mode:
 			spec[0] = "Look sensitivity"
 		grid.add_child(_label(spec[0], font_size))
@@ -308,9 +324,11 @@ func show_settings(back: Callable) -> void:
 		sl.value_changed.connect(func(v): Game.set_setting(spec[1], v))
 		grid.add_child(sl)
 	var checks := [["Show controls help", "show_help"]]
-	if not OS.has_feature("mobile"):
+	if main.vr_active:
+		checks = [["Smooth turning", "smooth_turn"], ["Darken edges while moving", "vr_vignette"],
+				["Playing seated (makes you taller)", "vr_seated"]]
+	elif not OS.has_feature("mobile"):
 		checks.append(["Fullscreen", "fullscreen"])
-	checks.append(["Smooth turning (VR)", "smooth_turn"])
 	for spec in checks:
 		var cb := CheckButton.new()
 		cb.text = spec[0]
@@ -335,6 +353,8 @@ func show_pause() -> void:
 	_back = Callable()
 	var vb := _begin("PAUSED")
 	_button(vb, "Resume", close)
+	if main.vr_active:
+		_button(vb, "Controls", show_controls.bind(show_pause))
 	if main.mode == "level":
 		_button(vb, "Restart level", main.restart_level)
 		_button(vb, "Settings", show_settings.bind(show_pause))
@@ -403,11 +423,16 @@ func show_results(won: bool, stars: int, time: float, reason: String) -> void:
 # ---------------------------------------------------------------- HUD
 
 func set_hud(gameplay: bool) -> void:
-	help.visible = gameplay and bool(Game.settings.show_help)
+	help.visible = gameplay and bool(Game.settings.show_help) and not main.vr_active
 	crosshair.visible = gameplay and not main.vr_active
 	goal_panel.visible = gameplay and main.mode == "level"
-	if not gameplay:
+	if not gameplay or main.mode != "level":
 		intro_panel.visible = false
+
+
+## Anything to show while playing? (VR hides its HUD panel otherwise.)
+func hud_has_content() -> bool:
+	return goal_panel.visible or intro_panel.visible or toast_label.modulate.a > 0.01
 
 
 func toast(text: String) -> void:

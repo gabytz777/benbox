@@ -1,6 +1,6 @@
 # benbox
 
-A physics playground full of **Bens**, made with **Godot 4.8**, for **Windows, Linux and Android phones**.
+A physics playground full of **Bens**, made with **Godot 4.8**, for **Windows, Linux, Android phones and VR** (Meta Quest, or a PC headset).
 Grab, throw, shoot, bat and blow things up across 8 challenge levels, or in a free sandbox with 5 maps.
 
 ## What's in it
@@ -46,8 +46,43 @@ Get the latest build from [Releases](https://github.com/gabytz777/benbox/release
 - **Windows:** `benbox-windows.zip`. Unzip it and run `benbox.exe`.
 - **Linux:** `benbox-linux.tar.gz`. Extract it and run `./benbox.x86_64`.
 - **Android:** `benbox-phone.apk`.
+- **Meta Quest 2 / 3 / 3S / Pro:** `benbox-quest.apk`. See [Play in VR](#play-in-vr).
+- **PC VR** (SteamVR, Quest Link, Virtual Desktop, Windows Mixed Reality): the normal Windows or Linux download.
 
-Releases are built by GitHub Actions (`.github/workflows/release.yml`). To make one, bump the version in `project.godot` and `export_presets.cfg`, then push a tag such as `v0.2.3`. The workflow builds all three files and publishes the release. The phone build is signed with the key in the `ANDROID_KEYSTORE_BASE64` repo secret, so a new APK installs over the old one.
+## Play in VR
+**On a Quest, no PC needed to play:**
+1. Turn on Developer Mode for the headset in the Meta Horizon phone app.
+2. Plug the Quest into a computer, open [SideQuest](https://sidequestvr.com) and drag `benbox-quest.apk` onto it (or run `adb install -r benbox-quest.apk`).
+3. In the headset, open **Library > Unknown Sources > benbox**.
+
+**On a PC headset:** start SteamVR (or Quest Link) with the headset on, then run `benbox.exe`. It starts in VR when it finds a headset, and on the screen when it doesn't. To force the screen, run `benbox.exe --xr-mode off`.
+
+Everything is in VR: the menus, all 8 levels and the sandbox.
+
+| Input | Action |
+|---|---|
+| Point + trigger | press menu buttons |
+| Grip (or trigger) | grab; point at something up to 4 m away to pull it to you |
+| Swing and let go | throw |
+| Fists | punch Bens |
+| Gun | hold with the grip, shoot with the trigger |
+| Bat | hold with the grip and swing |
+| Left stick | walk (click it to run) |
+| Right stick | turn |
+| Menu button or Y | pause |
+
+Sandbox only:
+
+| Input | Action |
+|---|---|
+| B | spawn menu |
+| A | spawn the item shown on your left wrist |
+| X | next item |
+| Right stick click | slow-mo |
+
+Settings has smooth or snap turning, darker edges while you move (against motion sickness) and a seated mode that makes you taller. Vive wands have no A/B/X/Y buttons, so use the menu button and spawn things from the pause menu.
+
+Releases are built by GitHub Actions (`.github/workflows/release.yml`). To make one, bump the version in `project.godot` and `export_presets.cfg`, then push a tag such as `v0.2.3`. The workflow builds all four files and publishes the release. The phone and Quest builds are signed with the key in the `ANDROID_KEYSTORE_BASE64` repo secret, so a new APK installs over the old one.
 
 ## Play it / work on it
 1. Download **Godot 4.8 (standard, not .NET)** from https://godotengine.org/download
@@ -103,6 +138,7 @@ adb install -r benbox-phone.apk
 - `ben.gd`: the Ben NPC (moods, health, fire, hits); `models/`: the Ben model
 - `hand.gd`: hands, grabbing, throwing, held guns and bats, VR buttons
 - `touch_ui.gd`: on-screen phone controls
+- `vr_ui.gd`: the menus and HUD in VR, the pointer, the menu buttons and the comfort vignette
 - Items: `barrel.gd`, `grenade.gd`, `trampoline.gd`, `fan.gd`, `vase.gd`
 - `ragdoll.gd`: cuts the Ben model into body parts for the ragdoll; `juice.gd`: hit feedback (freeze, popups, combos, slow-mo)
 - Other: `impact.gd` (turns physics contacts into hit speeds), `sfx.gd` (generated sounds and music), `tests.gd` (scripted test runs)
@@ -165,11 +201,16 @@ Phone controls:
 godot4.8 --path vr_sandbox -- --shot /tmp/out.png --touch --fresh-save
 ```
 
+VR with a fake headset and controllers: clicks through the menus, plays the tutorial and loads every level:
+
+```bash
+godot4.8 --path vr_sandbox --xr-mode off --fixed-fps 60 -- --shot /tmp/out.png --vr-sim --fresh-save
+```
+
 Other launch flags:
 - `--level <id>` starts a level directly.
 - `--sandbox [map]` starts the sandbox.
 - `--unlock-all` opens every level.
 
 ## Future
-- **Meta Quest (VR) release.** The VR code is still in the project: hands, grabbing, punches, a wrist item picker and snap/smooth turning. Right now a headset starts straight in the sandbox with everything unlocked. Before a release it needs VR menus, VR versions of the levels, and testing on a real headset. The `Quest` export preset and `install_to_quest.ps1` are kept for that.
 - **itch.io page.** Not now.

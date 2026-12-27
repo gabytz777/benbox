@@ -4,7 +4,8 @@ extends XRController3D
 ## grip and trigger, plus grabbing, throwing, spawning and locomotion input.
 
 const GRAB_RADIUS := 0.08
-const MOVE_SPEED := 2.0
+const MOVE_SPEED := 2.2
+const RUN_SPEED := 4.5
 const SNAP_ANGLE := deg_to_rad(30.0)
 const MAX_CURL := [1.25, 1.45, 0.95]
 
@@ -23,7 +24,6 @@ var held: RigidBody3D = null
 var held_offset := Transform3D.IDENTITY
 var gripping := false
 var prev_ax := false
-var prev_by := false
 var prev_stick_click := false
 ## How fast the palm moves (m/s); Bens take punch damage from it.
 var palm_velocity := Vector3.ZERO
@@ -34,6 +34,15 @@ const BAT_GRIP := Vector3(deg_to_rad(55), 0, 0)
 const BAT_GRIP_PC := Vector3.ZERO
 var snap_ready := true
 var trigger_armed := false
+## Set when a menu opens or closes: the hand does nothing new until the grip
+## and trigger are let go, so clicking a button never grabs or shoots.
+var waiting := false
+## The menu pointer (vr_ui.gd) has already used this trigger pull.
+var trigger_held := false
+var _running := false
+## A far object is on its way into the hand (seconds since it was grabbed), or -1.
+var _pull_time := -1.0
+var _marker: MeshInstance3D
 
 ## Desktop test mode (no headset): values are set from main.gd instead of the controller.
 var desktop_mode := false
@@ -72,6 +81,25 @@ func setup(left: bool, main_node: Node) -> void:
 	palm_body.add_child(shape)
 	add_child(palm_body)
 
+	# Shows what a VR hand would pull over from afar.
+	_marker = MeshInstance3D.new()
+	var mm := SphereMesh.new()
+	mm.radius = 0.018
+	mm.height = 0.036
+	mm.radial_segments = 12
+	mm.rings = 6
+	_marker.mesh = mm
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.no_depth_test = true
+	mat.albedo_color = Color(1, 0.85, 0.2, 0.85)
+	_marker.material_override = mat
+	_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_marker.top_level = true
+	_marker.visible = false
+	add_child(_marker)
+
 
 # ---------------------------------------------------------------- input
 
@@ -103,28 +131,26 @@ func _process(delta: float) -> void:
 	curl_thumb = lerpf(curl_thumb, clampf(tgt_thumb, 0.0, 1.0), k)
 	_apply_curl()
 
-	if desktop_mode:
+	if desktop_mode or not main.is_gameplay():
 		return
 
-	# Buttons: X (left) picks the item, A (right) spawns it, B/Y reset,
-	# right stick click toggles slow-mo.
+	# Sandbox buttons: X (left) picks the item, A (right) spawns it, right
+	# stick click toggles slow-mo. Menu, Y and B are handled in vr_ui.gd.
 	var ax := is_button_pressed("ax_button")
-	var by := is_button_pressed("by_button")
-	if ax and not prev_ax:
+	if ax and not prev_ax and main.mode == "sandbox":
 		if is_left:
 			main.cycle_item()
 		else:
 			main.spawn_item(main.ITEMS[main.selected_item], grab_point.global_position - global_basis.z * 0.25)
 		pulse(0.3, 0.03)
-	if by and not prev_by:
-		main.reset_scene()
 	prev_ax = ax
-	prev_by = by
-	if not is_left:
-		var click := is_button_pressed("primary_click")
-		if click and not prev_stick_click:
+	var click := is_button_pressed("primary_click")
+	if click and not prev_stick_click:
+		if is_left:
+			_running = true
+		else:
 			main.toggle_slowmo()
-		prev_stick_click = click
+	prev_stick_click = click
 
 	# Walking and turning stay at normal speed in slow-mo.
 	delta /= Engine.time_scale
@@ -141,10 +167,15 @@ func _process(delta: float) -> void:
 			var right := cam.global_basis.x
 			right.y = 0.0
 			right = right.normalized()
-			origin.global_position += (right * stick.x + fwd * stick.y) * MOVE_SPEED * delta
+			var speed := RUN_SPEED if _running else MOVE_SPEED
+			main._move_player((right * stick.x + fwd * stick.y) * speed * minf(delta, 0.05))
+			main.vr_ui.motion = 1.0
+		else:
+			_running = false
 	else:
 		if Game.settings.smooth_turn:
 			if absf(stick.x) > 0.2:
+				main.vr_ui.motion = 1.0
 				var pivot := cam.global_position
 				var t3 := origin.global_transform
 				t3.origin -= pivot
@@ -189,12 +220,30 @@ func _fixed_pose(b: Node) -> bool:
 func _aim_basis() -> Basis:
 	if desktop_mode:
 		return main.camera.global_basis
+	return aim_transform().basis
+
+
+## The controller's aim ray in the world (-Z is forward).
+func aim_transform() -> Transform3D:
 	var tr := XRServer.get_tracker(tracker) as XRPositionalTracker
 	if tr:
 		var p := tr.get_pose(&"aim")
 		if p and p.has_tracking_data:
-			return (get_parent() as Node3D).global_basis * p.get_adjusted_transform().basis
-	return global_basis
+			return (get_parent() as Node3D).global_transform * p.get_adjusted_transform()
+	return global_transform
+
+
+## Ignore the buttons until they are let go (menus call this).
+func wait_for_release() -> void:
+	waiting = not desktop_mode
+	trigger_armed = false
+	_marker.visible = false
+
+
+## A far toy this empty VR hand points at. Not Bens: fists should punch them.
+func _far_pick() -> RigidBody3D:
+	var ray := aim_transform()
+	return main.pick_along(ray.origin, -ray.basis.z.normalized(), main.PULL_RANGE, false)
 
 
 func _physics_process(delta: float) -> void:
@@ -203,7 +252,18 @@ func _physics_process(delta: float) -> void:
 		palm_velocity = (pp - _prev_palm) / maxf(delta, 0.0001)
 	_prev_palm = pp
 	var want := maxf(_grip(), _trigger())
-	if _sticky() and not _holding_gun():
+	if waiting and want < 0.35:
+		waiting = false
+	if not desktop_mode:
+		var far: RigidBody3D = null
+		if held == null and not gripping and not waiting and main.is_gameplay():
+			far = _far_pick()
+		_marker.visible = far != null
+		if far:
+			_marker.global_position = far.global_position
+	if waiting or (not desktop_mode and not main.is_gameplay()):
+		pass
+	elif _sticky() and not _holding_gun():
 		# PC bat: stays in hand; clicks do nothing.
 		if want > 0.6:
 			gripping = true
@@ -220,17 +280,18 @@ func _physics_process(delta: float) -> void:
 		else:
 			# VR: hold with grip, shoot with trigger.
 			var t := _trigger()
-			if _grip() < 0.35:
+			if want < 0.35:
 				gripping = false
 				release(true)
 			elif t < 0.3:
 				trigger_armed = true
-			elif t > 0.7 and trigger_armed:
+			elif t > 0.7 and trigger_armed and _grip() > 0.35:
 				trigger_armed = false
 				main.fire_gun(held, self)
 	elif not gripping and want > 0.6:
 		gripping = true
-		_try_grab()
+		if held == null:
+			_try_grab()
 	elif gripping and want < 0.35:
 		gripping = false
 		release(true)
@@ -250,7 +311,8 @@ func force_grab(best: RigidBody3D) -> void:
 	release(false)
 	held = best
 	trigger_armed = false
-	held_offset = Transform3D.IDENTITY if _fixed_pose(best) else Transform3D.IDENTITY
+	_pull_time = -1.0
+	held_offset = Transform3D.IDENTITY
 	best.gravity_scale = 0.0
 	best.sleeping = false
 	best.add_collision_exception_with(palm_body)
@@ -275,7 +337,10 @@ func _try_grab() -> void:
 				best_d = d
 				best = c
 	var pulled := false
-	if best == null and desktop_mode:
+	if best == null and not desktop_mode:
+		best = _far_pick()
+		pulled = best != null
+	elif best == null:
 		# PC simulator: grab what the crosshair points at; it flies into the hand.
 		best = main.desktop_pick()
 		pulled = true
@@ -286,6 +351,7 @@ func _try_grab() -> void:
 			other.release(false)
 	held = best
 	trigger_armed = false
+	_pull_time = 0.0 if pulled and not desktop_mode else -1.0
 	if _fixed_pose(best):
 		held_offset = Transform3D.IDENTITY  # held by the handle, see _drive_held
 	elif pulled:
@@ -308,11 +374,18 @@ func _drive_held(delta: float) -> void:
 		var grip := BAT_GRIP_PC if desktop_mode else BAT_GRIP
 		target = Transform3D(_aim_basis().orthonormalized() * Basis.from_euler(grip), grab_point.global_position)
 	var cur := held.global_transform
-	if not desktop_mode and cur.origin.distance_to(target.origin) > 0.6:
-		release(false)
-		return
+	if not desktop_mode:
+		var gap := cur.origin.distance_to(target.origin)
+		if _pull_time >= 0.0:
+			_pull_time = -1.0 if gap < 0.2 else _pull_time + delta
+		# Things snagged on the world slip out of the hand. The vase lags
+		# behind quick hands on purpose, so it gets a longer leash.
+		var leash := 1.6 if held.has_meta("max_hold_speed") else 0.6
+		if (_pull_time < 0.0 and gap > leash) or _pull_time > 2.0:
+			release(false)
+			return
 	var v := (target.origin - cur.origin) / delta
-	var max_speed := 12.0 if desktop_mode and not held.is_in_group("bat") else 25.0
+	var max_speed := 12.0 if (desktop_mode or _pull_time >= 0.0) and not held.is_in_group("bat") else 25.0
 	# Fragile things (the vase) are moved gently, so carrying them can't smash them.
 	max_speed = minf(max_speed, held.get_meta("max_hold_speed", INF))
 	if v.length() > max_speed:

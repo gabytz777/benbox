@@ -18,6 +18,7 @@ const BLAST_RADIUS := 4.5
 
 var xr_interface: XRInterface
 var vr_active := false
+var vr_ui: VRUI
 var origin: XROrigin3D
 var camera: XRCamera3D
 var hands: Array = []
@@ -49,8 +50,13 @@ var _shake := 0.0
 var _last_shove := 0
 var _title_angle := 0.0
 var _fall_speed := 0.0
+var _last_boost := 0.0
 ## How high a ledge the PC / phone player steps up onto without jumping.
 const STEP_UP := 0.6
+## Seated mode (VR) raises the player this much.
+const SEATED_BOOST := 0.45
+## How far a VR hand can pull things from.
+const PULL_RANGE := 4.0
 
 # PC simulator / phone
 var desktop := false
@@ -65,11 +71,14 @@ var reach := 0.45
 func _ready() -> void:
 	randomize()
 	xr_interface = XRServer.find_interface("OpenXR")
+	var args := OS.get_cmdline_user_args()
+	shot_mode = args.has("--shot")
 	vr_active = xr_interface != null and xr_interface.is_initialized()
 	if vr_active:
 		get_viewport().use_xr = true
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		xr_interface.session_begun.connect(_on_session_begun)
+	vr_active = vr_active or args.has("--vr-sim")   # test runs: fake headset, see tests.gd
 	sfx = Sfx.new()
 	add_child(sfx)
 	juice = Juice.new()
@@ -83,15 +92,10 @@ func _ready() -> void:
 	add_child(toys)
 
 	if vr_active:
-		# Levels and menus are PC / phone only for now: VR gets the full sandbox.
-		Game.unlock_everything = true
-		_build_wrist_label()
-		start_sandbox("room")
-		return
-	_setup_desktop()
+		_setup_vr()
+	else:
+		_setup_desktop()
 
-	var args := OS.get_cmdline_user_args()
-	shot_mode = args.has("--shot")
 	var li := args.find("--level")
 	var si := args.find("--sandbox")
 	if li >= 0 and li + 1 < args.size():
@@ -171,6 +175,17 @@ func _setup_desktop() -> void:
 	ui.setup(self)
 
 
+func _setup_vr() -> void:
+	vr_ui = VRUI.new()
+	add_child(vr_ui)
+	vr_ui.setup(self)
+	ui = vr_ui.ui
+	ui.setup(self)
+	_build_wrist_label()
+	if get_viewport().use_xr:
+		xr_interface.session_visible.connect(vr_ui.on_focus_lost)
+
+
 # ---------------------------------------------------------------- modes
 
 func _load_map(name: String) -> void:
@@ -194,11 +209,29 @@ func _load_map(name: String) -> void:
 	add_child(toys)
 	map_name = name
 	map_info = Maps.build(name, self, world)
-	origin.global_position = map_info.spawn
+	place_player()
 	if desktop:
-		camera.position = Vector3(0, 1.6, 0)
 		yaw = map_info.yaw
 		pitch = deg_to_rad(-12.0)
+
+
+## Stand the player on the map's start point. In VR the head ends up there,
+## facing the map, wherever in their room the player really is.
+func place_player() -> void:
+	_fall_speed = 0.0
+	if desktop:
+		origin.global_position = map_info.spawn
+		camera.position = Vector3(0, 1.6, 0)
+		return
+	var b := Basis(Vector3.UP, map_info.yaw - camera.basis.get_euler().y)
+	var head := b * camera.position
+	_last_boost = height_boost()
+	origin.global_transform = Transform3D(b, map_info.spawn + Vector3(-head.x, height_boost(), -head.z))
+
+
+## How far the VR player's feet are above their real floor (seated mode).
+func height_boost() -> float:
+	return SEATED_BOOST if vr_active and Game.settings.vr_seated else 0.0
 
 
 func go_title(screen := "title") -> void:
@@ -262,6 +295,11 @@ func _set_gameplay_visible(on: bool) -> void:
 	for h in hands:
 		h.visible = on or vr_active
 		h.process_mode = Node.PROCESS_MODE_INHERIT if (on or vr_active) else Node.PROCESS_MODE_DISABLED
+	if wrist_label:
+		wrist_label.visible = on and mode == "sandbox"
+	if not on:
+		for h in hands:
+			h.wait_for_release()
 	if ui:
 		ui.set_hud(on)
 		ui.help.text = help_text()
@@ -277,6 +315,8 @@ func is_gameplay() -> bool:
 
 func pause_game(p: bool) -> void:
 	get_tree().paused = p
+	for h in hands:
+		h.wait_for_release()
 	if p:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 		if touch:
@@ -291,6 +331,9 @@ func on_overlay_closed() -> void:
 
 
 func on_settings_changed() -> void:
+	if vr_active:
+		origin.global_position.y += height_boost() - _last_boost
+		_last_boost = height_boost()
 	if ui:
 		ui.set_hud(is_gameplay())
 		ui.help.text = help_text()
@@ -321,13 +364,22 @@ func toast(text: String) -> void:
 ## Short instruction for the current controls.
 func hint(action: String) -> String:
 	if vr_active:
-		return {"grab": "squeeze the grip", "throw": "swing and let go", "shoot": "pull the trigger"}.get(action, "")
+		return {"grab": "point at it and squeeze the grip", "throw": "swing and let go", "shoot": "pull the trigger"}.get(action, "")
 	if touch_mode:
 		return {"grab": "hold GRAB RIGHT", "throw": "press THROW", "shoot": "tap GRAB again"}.get(action, "")
 	return {"grab": "hold LEFT CLICK", "throw": "flick the mouse as you let go, or press E", "shoot": "click"}.get(action, "")
 
 
 func help_text() -> String:
+	if vr_active:
+		return "Grip or trigger: grab. Point at far things to pull them to you.\n" + \
+			"Swing and let go: throw    Fists: punch\n" + \
+			"Gun: hold the grip, pull the trigger    Bat: hold the grip and swing\n" + \
+			"Grenade: let go or throw, BOOM after 2.5 s\n" + \
+			"Left stick: walk (click: run)    Right stick: turn\n" + \
+			"Menu button or Y: pause\n\n" + \
+			"Sandbox:\nB: spawn menu    A: spawn the item shown on your left wrist\n" + \
+			"X: next item    Right stick click: slow-mo"
 	if touch_mode:
 		if mode == "level":
 			return "Left side: walk   Drag: look   Aim the + and hold GRAB   THROW: throw   MENU: pause"
@@ -346,7 +398,7 @@ func help_text() -> String:
 ## Where the player stands (feet).
 func player_position() -> Vector3:
 	var p := camera.global_position
-	p.y = origin.global_position.y
+	p.y = origin.global_position.y - height_boost()
 	return p
 
 
@@ -368,10 +420,7 @@ func shove_player(v: Vector3) -> void:
 	_last_shove = now
 	shake(0.6)
 	play_sfx("thud", player_position() + Vector3.UP, 0.0)
-	if desktop:
-		_move_player(v)
-	else:
-		origin.global_position += v
+	_move_player(v)
 
 
 func seconds_since_explosion() -> float:
@@ -1062,8 +1111,12 @@ func touch_reach() -> void:
 func desktop_pick() -> RigidBody3D:
 	if not is_gameplay():
 		return null
-	var from := camera.global_position
-	var q := PhysicsRayQueryParameters3D.create(from, from - camera.global_basis.z * 3.0, 1)
+	return pick_along(camera.global_position, -camera.global_basis.z, 3.0)
+
+
+## The nearest free toy along a ray (or right next to where it lands), or null.
+func pick_along(from: Vector3, dir: Vector3, reach_m: float, bens := true) -> RigidBody3D:
+	var q := PhysicsRayQueryParameters3D.create(from, from + dir * reach_m, 1)
 	var exclude: Array[RID] = []
 	for h in hands:
 		if h.held and is_instance_valid(h.held):
@@ -1073,7 +1126,7 @@ func desktop_pick() -> RigidBody3D:
 	var r := space.intersect_ray(q)
 	if r.is_empty():
 		return null
-	if r.collider is RigidBody3D and r.collider.is_in_group("grabbable"):
+	if _can_pick(r.collider, bens):
 		return r.collider
 	var sp := PhysicsShapeQueryParameters3D.new()
 	var s := SphereShape3D.new()
@@ -1086,7 +1139,7 @@ func desktop_pick() -> RigidBody3D:
 	var best_d := INF
 	for h in space.intersect_shape(sp, 16):
 		var c = h.collider
-		if c is RigidBody3D and c.is_in_group("grabbable"):
+		if _can_pick(c, bens):
 			var d: float = c.global_position.distance_to(r.position)
 			if d < best_d:
 				best_d = d
@@ -1094,7 +1147,11 @@ func desktop_pick() -> RigidBody3D:
 	return best
 
 
-## Walk the PC player, sliding along walls (collision layer 4).
+func _can_pick(c: Object, bens: bool) -> bool:
+	return c is RigidBody3D and c.is_in_group("grabbable") and (bens or not (c is Ben or c.is_in_group("ragdoll_part")))
+
+
+## Walk the player, sliding along walls (collision layer 4).
 func _move_player(motion: Vector3) -> void:
 	if motion.length() < 0.00001:
 		return
@@ -1105,44 +1162,64 @@ func _move_player(motion: Vector3) -> void:
 	q.shape = s
 	q.collision_mask = Maps.PLAYER_LAYER
 	var from := camera.global_position
-	from.y = origin.global_position.y + 0.9
+	from.y = player_position().y + 0.9
 	for m in [motion, Vector3(motion.x, 0, 0), Vector3(0, 0, motion.z)]:
 		q.transform = Transform3D(Basis.IDENTITY, from)
 		q.motion = m
 		var res := space.cast_motion(q)
 		if res.is_empty() or res[0] >= 1.0:
-			camera.global_position += m
+			_shift_player(m)
 			return
 		if res[0] > 0.01 and m == motion:
-			camera.global_position += m * res[0] * 0.95
+			_shift_player(m * res[0] * 0.95)
 			return
 
 
-## Keeps the PC / phone player standing on whatever is under them: walks up
+## In VR the headset owns the camera, so the whole play space moves instead.
+func _shift_player(m: Vector3) -> void:
+	if desktop:
+		camera.global_position += m
+	else:
+		origin.global_position += m
+
+
+## The floor height under a point near the player's feet (-INF: nothing there).
+func _floor_at(feet: Vector3) -> float:
+	var q := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * STEP_UP, feet + Vector3.DOWN * 60.0, Maps.PLAYER_LAYER)
+	var r := get_world_3d().direct_space_state.intersect_ray(q)
+	return r.position.y if not r.is_empty() else -INF
+
+
+## Keeps the player standing on whatever is under them: walks up
 ## ramps and low steps, and falls off edges. Falling off the map respawns.
 func _follow_ground(dt: float) -> void:
 	var feet := player_position()
-	var q := PhysicsRayQueryParameters3D.create(feet + Vector3.UP * STEP_UP, feet + Vector3.DOWN * 60.0, Maps.PLAYER_LAYER)
-	var r := get_world_3d().direct_space_state.intersect_ray(q)
-	var floor_y: float = r.position.y if not r.is_empty() else -INF
+	var floor_y := _floor_at(feet)
+	if vr_active and floor_y < feet.y - STEP_UP and _fall_speed == 0.0:
+		# Leaning your head over an edge isn't stepping off it.
+		for o in [Vector3(0.3, 0, 0), Vector3(-0.3, 0, 0), Vector3(0, 0, 0.3), Vector3(0, 0, -0.3)]:
+			floor_y = maxf(floor_y, _floor_at(feet + o))
+	var up := height_boost()
 	if floor_y >= feet.y - 0.03:
 		_fall_speed = 0.0
 		# Ease up steps so the camera doesn't pop.
-		origin.global_position.y = lerpf(feet.y, floor_y, minf(dt * 18.0, 1.0)) if floor_y - feet.y > 0.05 else floor_y
+		origin.global_position.y = up + (lerpf(feet.y, floor_y, minf(dt * 18.0, 1.0)) if floor_y - feet.y > 0.05 else floor_y)
 	else:
 		_fall_speed = minf(_fall_speed + 9.8 * dt, 30.0)
-		origin.global_position.y = maxf(feet.y - _fall_speed * dt, floor_y)
+		origin.global_position.y = up + maxf(feet.y - _fall_speed * dt, floor_y)
+		if vr_ui:
+			vr_ui.motion = 1.0
 	if origin.global_position.y < float(map_info.get("kill_y", -5.0)) - 3.0:
-		_fall_speed = 0.0
-		origin.global_position = map_info.spawn
-		camera.position = Vector3(0, 1.6, 0)
+		place_player()
 		toast("Whoops!")
 
 
 func _process(delta: float) -> void:
-	if not desktop:
-		return
 	var real_delta := delta / maxf(Engine.time_scale, 0.01)
+	if vr_active:
+		if is_gameplay() and not get_tree().paused:
+			_follow_ground(minf(real_delta, 0.05))
+		return
 	if mode == "title":
 		# Slow orbit around the room behind the menus.
 		_title_angle += real_delta * 0.07

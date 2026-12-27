@@ -76,7 +76,7 @@ class Tutorial extends Challenge:
 
 	func status() -> String:
 		match step:
-			0: return "Look at the yellow block and %s to pick it up." % main.hint("grab")
+			0: return "Look at the yellow block. To pick it up, %s." % main.hint("grab")
 			1: return "Now throw it: %s." % main.hint("throw")
 			2: return "Great throw! Pick up the blue gun (%s)." % main.hint("grab")
 			3: return "Shoot the Ben: %s." % main.hint("shoot")

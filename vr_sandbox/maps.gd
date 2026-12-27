@@ -1,7 +1,7 @@
 class_name Maps
 ## The maps the sandbox and levels are played on, and each map's sandbox
 ## layout. Static world geometry is on collision layers 1 (things hit it) and
-## 4 (the PC player can't walk through it); player-only walls are layer 4 only.
+## 4 (the player can't walk through it); player-only walls are layer 4 only.
 
 const NAMES := ["yard", "room", "rooftop", "warehouse", "playground"]
 const TITLES := {"yard": "The Yard", "room": "Room", "rooftop": "Rooftop", "warehouse": "Warehouse", "playground": "Playground"}
@@ -50,7 +50,7 @@ static func box(parent: Node3D, size: Vector3, pos: Vector3, color: Color, rot_y
 	return body
 
 
-## Invisible wall that only stops the PC player.
+## Invisible wall that only stops the player.
 static func player_wall(parent: Node3D, size: Vector3, pos: Vector3) -> void:
 	var body := StaticBody3D.new()
 	body.collision_layer = PLAYER_LAYER
@@ -162,9 +162,7 @@ static func _room(main: Node, p: Node3D) -> Dictionary:
 			box(p, Vector3(0.05, 0.7, 0.05), Vector3(x, 0.35, z), wood)
 	var ramp := box(p, Vector3(2.0, 0.1, 1.0), Vector3(2.6, 0.33, -2.2), Color(0.4, 0.45, 0.5))
 	ramp.rotation.z = 0.33
-	var text := "BENBOX\n\nGrip / Trigger: grab & throw\nGun: hold grip, trigger shoots\nBat: hold grip and swing\nGrenade: let go to arm (2.5 s)\nX: pick item (left wrist)\nA: spawn it    B / Y: reset\nRight stick click: slow-mo\nLeft stick: move\nRight stick: turn"
-	if not main.vr_active:
-		text = "BENBOX\n\nGrab things and throw them.\nKnock Bens over.\nBlow stuff up.\n\nEsc: menu"
+	var text := "BENBOX\n\nGrab things and throw them.\nKnock Bens over.\nBlow stuff up.\n\n%s: menu" % ("Menu / Y" if main.vr_active else "Esc")
 	make_sign(p, text, Vector3(-1.25, 1.45, -1.3), deg_to_rad(35))
 	fence_player(p, Rect2(-19.5, -19.5, 39, 39), 0.0)
 	return {"spawn": Vector3(0, 0, 0.35), "yaw": 0.0, "bounds": Rect2(-18, -18, 36, 36), "kill_y": -5.0}
@@ -291,8 +289,7 @@ static func _playground(main: Node, p: Node3D) -> Dictionary:
 		box(p, Vector3(29, 0.6, 0.12), Vector3(0, 0.3, side), fence)
 		box(p, Vector3(0.12, 0.6, 29), Vector3(side, 0.3, 0), fence)
 	fence_player(p, Rect2(-14.2, -14.2, 28.4, 28.4), 0.0)
-	if not main.vr_active:
-		make_sign(p, "PLAYGROUND", Vector3(0, 2.2, -13.6), 0.0, 0.004)
+	make_sign(p, "PLAYGROUND", Vector3(0, 2.2, -13.6), 0.0, 0.004)
 	return {"spawn": Vector3(0, 0, 6.0), "yaw": 0.0, "bounds": Rect2(-13.5, -13.5, 27, 27), "kill_y": -5.0}
 
 
@@ -373,8 +370,7 @@ static func _yard(main: Node, p: Node3D) -> Dictionary:
 	box(p, Vector3(14.4, 1.0, 0.25), Vector3(bx, ROOF2_Y + 0.5, bz - 5.1), wall)
 	box(p, Vector3(0.25, 1.0, 10.4), Vector3(bx - 7.1, ROOF2_Y + 0.5, bz), wall)
 	ramp(p, Vector3(-3.0, 0.0, -11.0), Vector3(bx + 7.2, ROOF2_Y, -11.0), 3.0, Color(0.55, 0.55, 0.6))
-	if not main.vr_active:
-		make_sign(p, "WORKSHOP", Vector3(bx, ROOF2_Y - 0.8, bz + 5.25), 0.0, 0.005)
+	make_sign(p, "WORKSHOP", Vector3(bx, ROOF2_Y - 0.8, bz + 5.25), 0.0, 0.005)
 
 	# Launch tower: a long ramp up to a platform 8 m in the air.
 	var tx := 22.0
@@ -384,8 +380,7 @@ static func _yard(main: Node, p: Node3D) -> Dictionary:
 		box(p, Vector3(0.4, TOWER_Y - 0.3, 0.4), Vector3(tx + o.x, (TOWER_Y - 0.3) * 0.5, tz + o.y), Color(0.45, 0.45, 0.5))
 	box(p, Vector3(6, 1.0, 0.2), Vector3(tx, TOWER_Y + 0.5, tz - 3.0), Color(0.95, 0.8, 0.2))
 	ramp(p, Vector3(tx, 0.0, 2.0), Vector3(tx, TOWER_Y, tz + 3.0), 3.0, Color(0.85, 0.45, 0.2))
-	if not main.vr_active:
-		make_sign(p, "LAUNCH TOWER", Vector3(tx, TOWER_Y + 1.6, tz - 3.0), 0.0, 0.005)
+	make_sign(p, "LAUNCH TOWER", Vector3(tx, TOWER_Y + 1.6, tz - 3.0), 0.0, 0.005)
 
 	# Halfpipe: two curved walls facing each other.
 	var hx := 22.0
@@ -427,8 +422,7 @@ static func _yard(main: Node, p: Node3D) -> Dictionary:
 		box(p, Vector3(100, 0.6, 0.12), Vector3(0, 0.3, side), fence)
 		box(p, Vector3(0.12, 0.6, 100), Vector3(side, 0.3, 0), fence)
 	fence_player(p, Rect2(-49.5, -49.5, 99, 99), 0.0)
-	if not main.vr_active:
-		make_sign(p, "THE YARD", Vector3(0, 3.0, -14), 0.0, 0.008)
+	make_sign(p, "THE YARD", Vector3(0, 3.0, -14), 0.0, 0.008)
 	return {"spawn": Vector3(0, 0, 10.0), "yaw": 0.0, "bounds": Rect2(-48, -48, 96, 96), "kill_y": -5.0}
 
 

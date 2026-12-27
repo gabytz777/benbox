@@ -12,10 +12,12 @@ var settings := {
 	"sfx_volume": 0.9,
 	"mouse_sensitivity": 1.0,
 	"smooth_turn": false,
+	"vr_vignette": true,
+	"vr_seated": false,
 	"show_help": true,
 	"fullscreen": false,
 }
-## Set by --unlock-all (tests) or in VR, where levels are not playable yet.
+## Set by --unlock-all (tests).
 var unlock_everything := false
 
 

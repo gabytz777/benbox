@@ -1,4 +1,4 @@
-# Builds benbox for Windows, Linux and Android and attaches the files to the
+# Builds benbox for Windows, Linux, Android phones and Meta Quest and attaches the files to the
 # GitHub release for the tag. Run it by pushing a tag like v0.2.3, or by hand
 # from the Actions tab.
 name: Release
@@ -37,7 +37,7 @@ jobs:
           dest=~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
           mkdir -p "$dest"
           unzip -q -j templates.tpz templates/version.txt templates/windows_release_x86_64.exe \
-            templates/linux_release.x86_64 templates/android_debug.apk -d "$dest"
+            templates/linux_release.x86_64 templates/android_debug.apk templates/android_source.zip -d "$dest"
           rm godot.zip templates.tpz
           godot --version
 
@@ -47,7 +47,7 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.1.0" "platforms;android-36" "platform-tools" > /dev/null
-          # The same key signs every phone build, so a new APK installs over an old one.
+          # The same key signs every phone and Quest build, so a new APK installs over an old one.
           if [ -z "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "::error::The ANDROID_KEYSTORE_BASE64 repo secret is missing."
             exit 1
@@ -80,10 +80,14 @@ jobs:
           godot --headless --path . --export-release "Windows" ../build/pc/benbox.exe
           godot --headless --path . --export-release "Linux" ../build/linux/benbox.x86_64
           godot --headless --path . --export-debug "Phone" ../build/benbox-phone.apk
+          # Quest needs the OpenXR loader, which only a Gradle build can add.
+          godot --headless --path . --install-android-build-template --export-debug "Quest" ../build/benbox-quest.apk
           ls -la ../build ../build/pc ../build/linux
           test -s ../build/pc/benbox.exe
           test -s ../build/linux/benbox.x86_64
           test -s ../build/benbox-phone.apk
+          test -s ../build/benbox-quest.apk
+          unzip -l ../build/benbox-quest.apk | grep libopenxr_loader.so
 
       - name: Package
         working-directory: build
@@ -99,5 +103,5 @@ jobs:
           if ! gh release view "$TAG" > /dev/null 2>&1; then
             gh release create "$TAG" --title "benbox $TAG" --generate-notes --verify-tag
           fi
-          gh release upload "$TAG" build/benbox-windows.zip build/benbox-linux.tar.gz build/benbox-phone.apk --clobber
+          gh release upload "$TAG" build/benbox-windows.zip build/benbox-linux.tar.gz build/benbox-phone.apk build/benbox-quest.apk --clobber
           gh release edit "$TAG" --draft=false --latest

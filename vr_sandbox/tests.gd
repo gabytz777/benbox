@@ -1,6 +1,6 @@
 class_name Tests
 extends Node
-## Scripted test runs for the PC simulator. Start the game with
+## Scripted test runs (PC simulator, or --vr-sim for a fake headset). Start with
 ##   godot4.8 --path vr_sandbox -- --shot <out.png> [test flag] --fresh-save
 ## Each run prints "TEST ..." lines, saves screenshots next to <out.png> and quits.
 ## --fresh-save makes the run use its own save file, never the player's.
@@ -14,7 +14,9 @@ func run(m: Node, out: String, args: Array) -> void:
 	path = out
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	await frames(2)
-	if args.has("--screens-test"):
+	if main.vr_active:
+		await vr_test()
+	elif args.has("--screens-test"):
 		await screens_test()
 	elif args.has("--levels-test"):
 		await levels_test()
@@ -611,3 +613,223 @@ func yard_test() -> void:
 	main.pitch = -0.2
 	await physics(5)
 	await shot("yard_halfpipe")
+
+
+# ---------------------------------------------------------------- VR
+
+var _trackers := {}
+
+
+## Fake headset and controllers, fed into the same trackers OpenXR would use.
+func _vr_pose(which: StringName, pose: StringName, t: Transform3D) -> void:
+	if not _trackers.has(which):
+		var tr = XRServer.get_tracker(which)
+		if tr == null:
+			tr = XRPositionalTracker.new() if which == &"head" else XRControllerTracker.new()
+			tr.type = XRServer.TRACKER_HEAD if which == &"head" else XRServer.TRACKER_CONTROLLER
+			tr.name = which
+			if which != &"head":
+				tr.hand = XRPositionalTracker.TRACKER_HAND_LEFT if which == &"left_hand" else XRPositionalTracker.TRACKER_HAND_RIGHT
+			XRServer.add_tracker(tr)
+		_trackers[which] = tr
+	_trackers[which].set_pose(pose, t, Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+
+
+## Head pose in play-space coordinates.
+func vr_head(pos: Vector3, yaw := 0.0, pitch := 0.0) -> void:
+	_vr_pose(&"head", &"default", Transform3D(Basis.from_euler(Vector3(pitch, yaw, 0)), pos))
+
+
+## Put a hand at a world position, pointing at a world target.
+func vr_hand(left: bool, pos: Vector3, target: Vector3) -> void:
+	var w := Transform3D(Basis.looking_at(target - pos), pos)
+	var l: Transform3D = main.origin.global_transform.affine_inverse() * w
+	var which := &"left_hand" if left else &"right_hand"
+	_vr_pose(which, &"grip", l)
+	_vr_pose(which, &"aim", l)
+
+
+func vr_input(left: bool, input: StringName, v) -> void:
+	_trackers[&"left_hand" if left else &"right_hand"].set_input(input, v)
+
+
+func vr_press(left: bool, input: StringName) -> void:
+	vr_input(left, input, true)
+	await frames(4)
+	vr_input(left, input, false)
+	await frames(4)
+
+
+## Point the right hand at a menu button by its text and pull the trigger.
+func vr_click(text: String) -> bool:
+	await frames(4)
+	for c in main.ui._all_controls(main.ui._panel):
+		if c is Button and c.text == text and c.is_visible_in_tree():
+			var p: Vector2 = c.get_global_rect().get_center() / Vector2(VRUI.SCREEN)
+			var at: Vector3 = main.vr_ui.panel.global_transform * Vector3((p.x - 0.5) * VRUI.PANEL.x, (0.5 - p.y) * VRUI.PANEL.y, 0)
+			vr_hand(false, main.camera.global_position + main.camera.global_basis * Vector3(0.2, -0.35, -0.3), at)
+			await frames(3)
+			vr_input(false, &"trigger", 1.0)
+			await frames(3)
+			vr_input(false, &"trigger", 0.0)
+			await frames(6)
+			return true
+	print("TEST FAIL no button ", text)
+	return false
+
+
+func check(what: String, ok: bool) -> void:
+	print("TEST %s %s" % ["ok  " if ok else "FAIL", what])
+
+
+## Frames are only drawn for screenshots, to keep the run short. That needs
+## --fixed-fps 60, and would have to go if the game gets GPU particles.
+func vr_shot(tag: String) -> void:
+	RenderingServer.render_loop_enabled = true
+	await frames(5)
+	await shot(tag)
+	RenderingServer.render_loop_enabled = false
+
+
+func vr_test() -> void:
+	RenderingServer.render_loop_enabled = false
+	# Standing off-centre in the real room and turned around, on purpose.
+	vr_head(Vector3(0.7, 1.65, -0.4), 2.0)
+	vr_hand(true, Vector3(-0.2, 1.2, 0), Vector3(-0.2, 1.2, -5))
+	vr_hand(false, Vector3(0.2, 1.2, 0), Vector3(0.2, 1.2, -5))
+	main.go_title("title")
+	await frames(10)
+	var cam: Camera3D = main.camera
+	check("start point: head over spawn", Vector2(cam.global_position.x, cam.global_position.z - 0.35).length() < 0.02)
+	check("start point: facing the map", (-cam.global_basis.z).dot(Vector3.FORWARD) > 0.99)
+	await vr_shot("vr_title")
+	await vr_click("Controls")
+	check("controls screen", main.ui.screen == "controls")
+	await vr_shot("vr_controls")
+	await vr_click("Back")
+	await vr_click("Settings")
+	check("settings screen", main.ui.screen == "settings")
+	await vr_click("Playing seated (makes you taller)")
+	check("seated mode raises the head", absf(cam.global_position.y - 2.1) < 0.02)
+	await vr_shot("vr_settings")
+	await vr_click("Playing seated (makes you taller)")
+	check("seated mode off again", absf(cam.global_position.y - 1.65) < 0.02)
+	await vr_click("Back")
+	await vr_click("Play")
+	await vr_shot("vr_levels")
+	await vr_click("1. First Steps")
+	await seconds(0.8)
+	check("level started", main.mode == "level" and main.challenge.id == "tutorial" and not main.ui.is_open())
+	await vr_shot("vr_level")
+
+	# Play the tutorial: pull the block over, throw it, then shoot the Ben.
+	var tut = main.challenge
+	var hp := Vector3(0.2, 1.3, 0.1)
+	for i in 10:
+		vr_hand(false, hp, tut.block.global_position)
+		await physics(1)
+	check("far marker shows", main.hands[1]._marker.visible)
+	vr_input(false, &"grip", 1.0)
+	await physics(40)
+	check("pulled the block into the hand", main.hands[1].held == tut.block
+			and tut.block.global_position.distance_to(main.hands[1].grab_point.global_position) < 0.15)
+	await vr_shot("vr_held")
+	for i in 12:
+		vr_hand(false, hp + Vector3(0, 0, -0.05 * i), hp + Vector3(0, 0, -9))
+		await physics(1)
+	vr_input(false, &"grip", 0.0)
+	await physics(20)
+	check("threw the block", tut.step == 2)
+	for i in 10:
+		vr_hand(false, hp, tut.gun.global_position)
+		await physics(1)
+	vr_input(false, &"grip", 1.0)
+	await physics(50)
+	check("holding the gun", main.hands[1].held == tut.gun and tut.step == 3)
+	for i in 40:
+		if not is_instance_valid(tut) or not tut.ben.is_alive():
+			break
+		# The barrel sits a little above the hand.
+		vr_hand(false, hp, tut.ben.global_position + Vector3(0, 0.55, 0))
+		vr_input(false, &"trigger", 1.0)
+		await physics(8)
+		if i == 0:
+			await vr_shot("vr_shoot")
+		vr_input(false, &"trigger", 0.0)
+		await physics(8)
+	await seconds(2.2)
+	check("won the tutorial with stars", main.ui.screen == "results" and Game.level_stars("tutorial") == 3)
+	vr_input(false, &"grip", 0.0)
+	await vr_shot("vr_results")
+	await vr_click("Level select")
+	check("level 2 unlocked", Levels.is_open("rooftop_rumble") and main.ui.screen == "levels")
+	await vr_click("4. Locked")
+	check("locked level stays shut", main.mode == "title")
+	await vr_click("Back")
+
+	# Batting cage hands you a bat, and the menu click must not drop it.
+	main.start_level("batting_cage")
+	await seconds(0.5)
+	check("bat in hand", main.hands[1].held != null and main.hands[1].held.is_in_group("bat"))
+	vr_input(false, &"grip", 1.0)
+	await physics(10)
+	check("still holding the bat after gripping", main.hands[1].held != null)
+	await vr_shot("vr_bat")
+	await vr_press(true, &"menu_button")
+	check("menu button pauses", get_tree().paused and main.ui.screen == "pause")
+	await vr_shot("vr_pause")
+	await vr_click("Resume")
+	check("resumed", not get_tree().paused and main.hands[1].held != null)
+	vr_input(false, &"grip", 0.0)
+	await physics(10)
+	check("bat dropped", main.hands[1].held == null)
+
+	# Sandbox: walking, walls, turning, falling, the spawn buttons.
+	main.start_sandbox("yard")
+	await seconds(0.5)
+	var from: Vector3 = main.player_position()
+	vr_input(true, &"primary", Vector2(0, 1))
+	await seconds(1.0)
+	vr_input(true, &"primary", Vector2.ZERO)
+	check("walked forward %.1f m" % from.distance_to(main.player_position()), main.player_position().z < from.z - 1.0)
+	await vr_shot("vr_yard")
+	var at: Vector3 = main.player_position()
+	var yaw0: float = cam.global_basis.get_euler().y
+	vr_input(false, &"primary", Vector2(1, 0))
+	await frames(5)
+	vr_input(false, &"primary", Vector2.ZERO)
+	await frames(5)
+	check("snap turn 30 degrees on the spot", absf(angle_difference(yaw0, cam.global_basis.get_euler().y) + VRHand.SNAP_ANGLE) < 0.01
+			and at.distance_to(main.player_position()) < 0.05)
+	var n: int = main.toys.get_child_count()
+	await vr_press(false, &"ax_button")
+	check("A spawns the wrist item", main.toys.get_child_count() == n + 1)
+	await vr_press(false, &"by_button")
+	check("B opens the spawn menu", main.ui.screen == "spawn")
+	await vr_shot("vr_spawn")
+	n = main.toys.get_child_count()
+	await vr_click("Crate")
+	check("spawned a crate from the menu", main.toys.get_child_count() == n + 1 and not main.ui.is_open())
+	main.start_sandbox("rooftop")
+	await seconds(0.3)
+	main._shift_player(Vector3(60, 0, 0))
+	await seconds(0.5)
+	check("falls off the edge", main.player_position().y < Maps.ROOF_Y - 0.5)
+	await seconds(4.0)
+	check("comes back after falling", main.player_position().distance_to(main.map_info.spawn) < 0.1)
+	main.vr_ui.on_focus_lost()
+	check("headset menu pauses", get_tree().paused)
+	await vr_click("Quit to title")
+	check("back at the title", main.mode == "title" and not get_tree().paused)
+
+	# Every level loads, runs and finishes in VR.
+	Game.unlock_everything = true
+	for info in Levels.LIST:
+		main.start_level(info.id)
+		await seconds(0.8)
+		var c: Challenge = main.challenge
+		await vr_shot("vr_level_" + info.id)
+		check("%s runs: %s" % [info.id, c.status()], not c.finished)
+		c.win(1)
+		await seconds(1.6)
+		check("%s results" % info.id, main.ui.screen == "results")
